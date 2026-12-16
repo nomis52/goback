@@ -212,7 +212,7 @@ The config package (config/config.go:1) provides validation, defaults, and loadi
 
 ## Dependencies
 
-- Go 1.23+
+- Go 1.27+
 - Prometheus client for metrics
 - robfig/cron for scheduling
 - testify for testing

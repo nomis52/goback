@@ -38,6 +38,26 @@ func TestNew(t *testing.T) {
 			},
 		},
 		{
+			name: "successful connection with post-quantum ML-DSA-44 + Ed25519 key",
+			setupFn: func(t *testing.T) (string, string, func()) {
+				clientKey, err := ssh.GenerateCompositeKey(ssh.KeyAlgoMLDSA44Ed25519)
+				require.NoError(t, err)
+				clientSigner, err := ssh.NewSignerFromKey(clientKey)
+				require.NoError(t, err)
+				clientKeyBlock, err := ssh.MarshalPrivateKey(clientKey, "test")
+				require.NoError(t, err)
+
+				server, addr := newTestServerForKey(t, clientSigner.PublicKey(), func(ch ssh.Channel, req *ssh.Request) {
+					req.Reply(true, nil)
+					ch.SendRequest("exit-status", false, []byte{0, 0, 0, 0})
+				})
+				return addr, string(pem.EncodeToMemory(clientKeyBlock)), server.close
+			},
+			verifyFn: func(t *testing.T, client *SSHClient) {
+				assert.NotNil(t, client)
+			},
+		},
+		{
 			name: "invalid private key",
 			setupFn: func(t *testing.T) (string, string, func()) {
 				return "localhost:22", "invalid-key", func() {}
@@ -289,13 +309,6 @@ type testServer struct {
 func newTestServer(t *testing.T, handler func(ch ssh.Channel, req *ssh.Request)) (*testServer, string, string) {
 	t.Helper()
 
-	// Generate server host key
-	hostKey, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
-
-	hostSigner, err := ssh.NewSignerFromKey(hostKey)
-	require.NoError(t, err)
-
 	// Generate client key pair
 	clientKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
@@ -309,9 +322,24 @@ func newTestServer(t *testing.T, handler func(ch ssh.Channel, req *ssh.Request))
 		Bytes: x509.MarshalPKCS1PrivateKey(clientKey),
 	})
 
+	server, addr := newTestServerForKey(t, clientSigner.PublicKey(), handler)
+	return server, addr, string(clientKeyPEM)
+}
+
+// newTestServerForKey starts a test SSH server that only accepts the given client public key.
+func newTestServerForKey(t *testing.T, clientPublicKey ssh.PublicKey, handler func(ch ssh.Channel, req *ssh.Request)) (*testServer, string) {
+	t.Helper()
+
+	// Generate server host key
+	hostKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	hostSigner, err := ssh.NewSignerFromKey(hostKey)
+	require.NoError(t, err)
+
 	config := &ssh.ServerConfig{
 		PublicKeyCallback: func(c ssh.ConnMetadata, pubKey ssh.PublicKey) (*ssh.Permissions, error) {
-			if string(pubKey.Marshal()) == string(clientSigner.PublicKey().Marshal()) {
+			if string(pubKey.Marshal()) == string(clientPublicKey.Marshal()) {
 				return nil, nil
 			}
 			return nil, fmt.Errorf("unknown public key")
@@ -331,7 +359,7 @@ func newTestServer(t *testing.T, handler func(ch ssh.Channel, req *ssh.Request))
 
 	go s.serve(t)
 
-	return s, listener.Addr().String(), string(clientKeyPEM)
+	return s, listener.Addr().String()
 }
 
 func (s *testServer) serve(t *testing.T) {
