@@ -1,8 +1,6 @@
 module github.com/nomis52/goback
 
-go 1.23.0
-
-toolchain go1.23.2
+go 1.27.0
 
 require (
 	github.com/golang/protobuf v1.5.4
@@ -11,7 +9,7 @@ require (
 	github.com/prometheus/prometheus v0.304.1
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/stretchr/testify v1.10.0
-	golang.org/x/crypto v0.37.0
+	golang.org/x/crypto v0.62.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 
@@ -27,7 +25,7 @@ require (
 	github.com/prometheus/client_model v0.6.2 // indirect
 	github.com/prometheus/common v0.63.0 // indirect
 	github.com/prometheus/procfs v0.15.1 // indirect
-	golang.org/x/sys v0.35.0 // indirect
-	golang.org/x/text v0.24.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	google.golang.org/protobuf v1.36.6 // indirect
 )

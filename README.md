@@ -207,7 +207,7 @@ Power off PBS without running a backup:
 
 ## Requirements
 
-- Go 1.23+ (for building)
+- Go 1.27+ (for building)
 - `ipmitool` installed on the system running goback
 - Proxmox VE with API token for backup operations
 - PBS server with IPMI-capable BMC

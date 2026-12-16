@@ -148,7 +148,7 @@ func (a *BackupVMs) Execute(ctx context.Context) error {
 			for _, err := range errors {
 				errMsg += "\n  - " + err.Error()
 			}
-			return fmt.Errorf(errMsg)
+			return fmt.Errorf("%s", errMsg)
 		}
 
 		a.StatusLine.Set("backups complete")
