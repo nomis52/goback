@@ -61,6 +61,10 @@ proxmox:
 
 compute:
   max_backup_age: "24h"  # Skip VMs/LXCs backed up within this period
+  # Back up VMs/LXCs that stay stopped only this often (default 720h = 30 days).
+  # The token needs Sys.Audit on /nodes to see whether they were started in the
+  # meantime; without it they are backed up as often as running ones.
+  max_stopped_backup_age: "720h"
 
 files:
   host: pve.example.com

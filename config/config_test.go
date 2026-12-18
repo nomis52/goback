@@ -115,6 +115,7 @@ func TestConfig_SetDefaults(t *testing.T) {
 	assert.Equal(t, 4*time.Hour, cfg.PBS.TaskTimeout, "PBS TaskTimeout default")
 	assert.Equal(t, 2*time.Minute, cfg.PBS.ShutdownTimeout, "ShutdownTimeout default")
 	assert.Equal(t, testMaxBackupAge, cfg.Compute.MaxBackupAge, "MaxBackupAge default")
+	assert.Equal(t, 30*24*time.Hour, cfg.Compute.MaxStoppedBackupAge, "MaxStoppedBackupAge default")
 	assert.Equal(t, "pbs_automation", cfg.Monitoring.MetricsPrefix, "MetricsPrefix default")
 	assert.Equal(t, "goback", cfg.Monitoring.JobName, "JobName default")
 }

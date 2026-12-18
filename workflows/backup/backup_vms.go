@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -30,6 +31,7 @@ const (
 	backupProgressTemplate           = "Backing up VMs, %d/%d complete"
 	metricLastBackup                 = "last_backup"
 	metricBackupFailure              = "backup_failure"
+	resourceStatusStopped            = "stopped"
 )
 
 // BackupVMs manages the execution of Proxmox backups. It runs after PowerOnPBS so
@@ -46,8 +48,11 @@ type BackupVMs struct {
 	BackupTimeout time.Duration `config:"proxmox.backup_timeout"`
 	Storage       string        `config:"proxmox.storage"`
 	MaxBackupAge  time.Duration `config:"compute.max_backup_age"`
-	Mode          string        `config:"compute.mode"`
-	Compress      string        `config:"compute.compress"`
+	// MaxStoppedBackupAge replaces MaxBackupAge for a stopped guest that has not
+	// changed state since its last backup.
+	MaxStoppedBackupAge time.Duration `config:"compute.max_stopped_backup_age"`
+	Mode                string        `config:"compute.mode"`
+	Compress            string        `config:"compute.compress"`
 
 	// StatusCheckInterval is how often a running backup task is polled. Zero
 	// means backupStatusCheckInterval; it is settable so tests can poll quickly.
@@ -326,6 +331,8 @@ func (a *BackupVMs) determineBackups(ctx context.Context) ([]proxmoxclient.Resou
 		resourceMap[resource.VMID] = resource
 	}
 
+	nodes := resourceNodes(resources)
+
 	var resourcesToBackup []proxmoxclient.Resource
 	for vmID, lastBackup := range getMostRecentBackupTimes(backups, resources) {
 		resource, exists := resourceMap[vmID]
@@ -340,27 +347,13 @@ func (a *BackupVMs) determineBackups(ctx context.Context) ([]proxmoxclient.Resou
 			"vmid", vmID, "name", resource.Name, "type", resource.Type,
 			"status", resource.Status, "last_backup", lastBackup)
 
-		// A stopped VM whose latest backup post-dates its power-off is already
-		// captured at rest and cannot have changed, so skip it. On any lookup
-		// error, or when no stop time is found, fall through to the age check
-		// below (fail-safe: back up if stale).
-		if resource.Status == "stopped" && !lastBackup.IsZero() {
-			if stopTime, found, err := a.ProxmoxClient.LastStopTime(ctx, resource.Node, vmID); err != nil {
-				a.Logger.Warn("Failed to look up stop time, falling back to age check",
-					"vmid", vmID, "name", resource.Name, "error", err)
-			} else {
-				backupAfterStop := found && lastBackup.After(stopTime)
-				a.Logger.Debug("Stop-time comparison for stopped resource",
-					"vmid", vmID, "name", resource.Name, "type", resource.Type,
-					"last_backup", lastBackup, "stopped_at", stopTime,
-					"stop_time_found", found, "backup_after_stop", backupAfterStop)
-				if backupAfterStop {
-					a.Logger.Debug("Skipping stopped VM already backed up after power-off",
-						"vmid", vmID, "name", resource.Name, "type", resource.Type,
-						"last_backup", lastBackup, "stopped_at", stopTime)
-					continue
-				}
-			}
+		if resource.Status == resourceStatusStopped && !lastBackup.IsZero() &&
+			time.Since(lastBackup) <= a.MaxStoppedBackupAge &&
+			a.unchangedSince(ctx, resource, lastBackup, nodes) {
+			a.Logger.Debug("Skipping stopped resource unchanged since last backup",
+				"vmid", vmID, "name", resource.Name, "type", resource.Type,
+				"last_backup", lastBackup, "max_stopped_backup_age", a.MaxStoppedBackupAge)
+			continue
 		}
 
 		switch {
@@ -383,6 +376,51 @@ func (a *BackupVMs) determineBackups(ctx context.Context) ([]proxmoxclient.Resou
 	}
 
 	return resourcesToBackup, nil
+}
+
+// unchangedSince reports whether a stopped guest has not been started, stopped,
+// restored or rolled back since its last backup. Every node is checked because a
+// guest may have moved while its history stayed behind. Whenever this cannot be
+// established it returns false, so that the guest is treated like a running one.
+func (a *BackupVMs) unchangedSince(ctx context.Context, resource proxmoxclient.Resource, lastBackup time.Time, nodes []string) bool {
+	logger := a.Logger.With("vmid", resource.VMID, "name", resource.Name)
+
+	for _, node := range nodes {
+		canAudit, err := a.ProxmoxClient.CanAuditTasks(ctx, node)
+		if err != nil {
+			logger.Warn("Failed to check task permissions, not skipping stopped resource", "node", node, "error", err)
+			return false
+		}
+		if !canAudit {
+			logger.Warn("API token lacks Sys.Audit, so start and stop tasks are hidden; not skipping stopped resource", "node", node)
+			return false
+		}
+
+		changed, found, err := a.ProxmoxClient.LastStateChange(ctx, node, resource.VMID)
+		if err != nil {
+			logger.Warn("Failed to look up state changes, not skipping stopped resource", "node", node, "error", err)
+			return false
+		}
+		if found && !changed.Before(lastBackup) {
+			logger.Debug("Stopped resource changed state since last backup",
+				"node", node, "last_backup", lastBackup, "changed_at", changed)
+			return false
+		}
+	}
+
+	return true
+}
+
+// resourceNodes returns the distinct nodes hosting the given resources, sorted.
+func resourceNodes(resources []proxmoxclient.Resource) []string {
+	var nodes []string
+	for _, r := range resources {
+		if !slices.Contains(nodes, r.Node) {
+			nodes = append(nodes, r.Node)
+		}
+	}
+	slices.Sort(nodes)
+	return nodes
 }
 
 // getMostRecentBackupTimes returns a map of VMID to the most recent backup time.
