@@ -277,43 +277,44 @@ func (c *Client) TaskStatus(ctx context.Context, node string, taskID TaskID) (*T
 	return &response.Data, nil
 }
 
-// stopTaskTypes are the task log types that represent a VM or container being
-// stopped or shut down.
-var stopTaskTypes = map[string]bool{
+// sysAuditPrivilege is the privilege Proxmox requires to list other users' tasks.
+const sysAuditPrivilege = "Sys.Audit"
+
+// stateChangeTaskTypes are the task log types after which a stopped guest's
+// disks may differ from an earlier backup.
+var stateChangeTaskTypes = map[string]bool{
+	"qmstart":    true,
 	"qmstop":     true,
 	"qmshutdown": true,
+	"qmreboot":   true,
+	"qmreset":    true,
+	"qmrestore":  true,
+	"qmrollback": true,
+	"vzstart":    true,
 	"vzstop":     true,
 	"vzshutdown": true,
+	"vzreboot":   true,
+	"vzrestore":  true,
+	"vzrollback": true,
 }
 
-// LastStopTime returns when the VM was most recently stopped or shut down,
-// derived from the node's task log. found is false when no such task is present
-// (e.g. it aged out of the task archive, or the guest was shut down from within
-// and left no host task).
+// LastStateChange returns the time of the most recent task in the node's log
+// that started, stopped, restored or rolled back the guest. Failed tasks count,
+// since they may have had an effect. found is false when there is no such task.
+//
+// The log only reaches back a limited time, because Proxmox rotates it by size,
+// and it has no record of a guest shut down from within. Without Sys.Audit on
+// the node Proxmox silently omits other users' tasks, so check CanAuditTasks
+// before relying on found being false.
 // It queries GET /api2/json/nodes/{node}/tasks filtered to the given vmid.
-func (c *Client) LastStopTime(ctx context.Context, node string, vmid VMID) (time.Time, bool, error) {
+func (c *Client) LastStateChange(ctx context.Context, node string, vmid VMID) (time.Time, bool, error) {
 	path := fmt.Sprintf("/api2/json/nodes/%s/tasks?vmid=%d&source=archive&limit=500", node, vmid)
-
-	resp, err := c.doRequest(ctx, http.MethodGet, path)
-	if err != nil {
-		return time.Time{}, false, fmt.Errorf("failed to execute request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return time.Time{}, false, statusError(resp)
-	}
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return time.Time{}, false, fmt.Errorf("failed to read response body: %w", err)
-	}
 
 	var response struct {
 		Data []json.RawMessage `json:"data"`
 	}
-	if err := json.Unmarshal(body, &response); err != nil {
-		return time.Time{}, false, fmt.Errorf("failed to unmarshal response: %w", err)
+	if err := c.getJSON(ctx, path, &response); err != nil {
+		return time.Time{}, false, err
 	}
 
 	var (
@@ -327,11 +328,15 @@ func (c *Client) LastStopTime(ctx context.Context, node string, vmid VMID) (time
 			c.logger.Warn("Failed to unmarshal task entry", "error", err, "data", string(rawTask))
 			continue
 		}
-		if !stopTaskTypes[task.Type] || task.EndTime.IsZero() || task.Status != "OK" {
+		if !stateChangeTaskTypes[task.Type] {
 			continue
 		}
-		if !found || task.EndTime.After(latest) {
-			latest = task.EndTime
+		changed := task.EndTime
+		if changed.IsZero() {
+			changed = task.StartTime
+		}
+		if !found || changed.After(latest) {
+			latest = changed
 			found = true
 		}
 	}
@@ -339,7 +344,47 @@ func (c *Client) LastStopTime(ctx context.Context, node string, vmid VMID) (time
 	return latest, found, nil
 }
 
+// CanAuditTasks reports whether the API token may see every user's tasks on the
+// node, rather than only its own.
+// It queries GET /api2/json/access/permissions for the node's path.
+func (c *Client) CanAuditTasks(ctx context.Context, node string) (bool, error) {
+	aclPath := "/nodes/" + node
+
+	var response struct {
+		Data map[string]map[string]int `json:"data"`
+	}
+	if err := c.getJSON(ctx, "/api2/json/access/permissions?path="+aclPath, &response); err != nil {
+		return false, err
+	}
+
+	// The value is the propagate flag; the key's presence is the grant.
+	_, ok := response.Data[aclPath][sysAuditPrivilege]
+	return ok, nil
+}
+
 // Non-exported Methods
+
+// getJSON performs a GET request and decodes the JSON response body into out.
+func (c *Client) getJSON(ctx context.Context, path string, out any) error {
+	resp, err := c.doRequest(ctx, http.MethodGet, path)
+	if err != nil {
+		return fmt.Errorf("failed to execute request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return statusError(resp)
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return fmt.Errorf("failed to read response body: %w", err)
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return fmt.Errorf("failed to unmarshal response: %w", err)
+	}
+	return nil
+}
 
 // buildURL constructs a proper URL by joining the base host with the given path.
 // It handles cases where the host may or may not have a trailing slash.

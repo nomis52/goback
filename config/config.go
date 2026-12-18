@@ -22,9 +22,10 @@ const (
 	defaultPBSTaskTimeout = 4 * time.Hour
 
 	// Default backup settings
-	defaultMaxAge     = 24 * time.Hour // 24 hours default
-	defaultBackupMode = "snapshot"     // default backup mode
-	defaultCompress   = "1"            // default compression enabled (1 = gzip)
+	defaultMaxAge        = 24 * time.Hour      // 24 hours default
+	defaultMaxStoppedAge = 30 * 24 * time.Hour // 30 days default
+	defaultBackupMode    = "snapshot"          // default backup mode
+	defaultCompress      = "1"                 // default compression enabled (1 = gzip)
 
 	// Default monitoring settings
 	defaultMetricsPrefix = "pbs_automation"
@@ -104,8 +105,12 @@ type ProxmoxConfig struct {
 // ComputeConfig defines backup behavior settings for VMs and LXCs
 type ComputeConfig struct {
 	MaxBackupAge time.Duration `yaml:"max_backup_age"`
-	Mode         string        `yaml:"mode"`     // backup mode: snapshot, suspend, stop
-	Compress     string        `yaml:"compress"` // compression: "0", "1", "gzip", "lzo", "zstd"
+	// MaxStoppedBackupAge is how often to back up a guest that stays stopped. Keep
+	// it well within the reach of the Proxmox task logs, which show whether the
+	// guest was started in the meantime.
+	MaxStoppedBackupAge time.Duration `yaml:"max_stopped_backup_age"`
+	Mode                string        `yaml:"mode"`     // backup mode: snapshot, suspend, stop
+	Compress            string        `yaml:"compress"` // compression: "0", "1", "gzip", "lzo", "zstd"
 }
 
 // FilesConfig defines a single SSH backup job for file-based backups
@@ -210,6 +215,9 @@ func (c *Config) Validate() error {
 	if c.Compute.MaxBackupAge < 0 {
 		return fmt.Errorf("compute max_backup_age cannot be negative")
 	}
+	if c.Compute.MaxStoppedBackupAge < 0 {
+		return fmt.Errorf("compute max_stopped_backup_age cannot be negative")
+	}
 
 	// Validate compute mode if specified
 	if c.Compute.Mode != "" {
@@ -269,6 +277,9 @@ func (c *Config) SetDefaults() {
 	}
 	if c.Compute.MaxBackupAge == 0 {
 		c.Compute.MaxBackupAge = defaultMaxAge
+	}
+	if c.Compute.MaxStoppedBackupAge == 0 {
+		c.Compute.MaxStoppedBackupAge = defaultMaxStoppedAge
 	}
 	if c.Compute.Mode == "" {
 		c.Compute.Mode = defaultBackupMode
