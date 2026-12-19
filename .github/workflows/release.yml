@@ -1,5 +1,5 @@
 # Publishes goback-server for linux/amd64 as the release build-<commit>.
-# Started by hand: scripts/deploy.sh runs it when the commit has no release yet.
+# Started by hand: gh workflow run release.yml --ref master
 name: Release
 
 on:
