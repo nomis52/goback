@@ -25,11 +25,11 @@ Every change follows this end-to-end lifecycle, isolated in its own worktree so
 6. **Merge and clean up** (after the user approves): `scripts/merge.sh` (the
    `goback-merge` skill) merges the PR, pulls `master`, and removes the
    worktree + branch.
-7. **Deploy** (when the user asks): the CI workflow (`.github/workflows/ci.yml`)
-   tests each merge to `master` and publishes `goback-server` as the release
-   `build-<commit>`. Once it has finished, run `scripts/deploy.sh` to install
-   that build on the goback host. It refuses during the backup window or an
-   active run, and `scripts/deploy.sh <commit>` rolls back to an older release.
+7. **Deploy** (only when the user asks; merging does not build or deploy
+   anything): `scripts/deploy.sh` builds the head of `master` through the manual
+   Release workflow if needed, then installs it on the goback host. It refuses
+   during the backup window or an active run. `scripts/deploy.sh <commit>` rolls
+   back to an older release.
 
 The demo configs are safe by construction: `cfg/demo-workflows.yaml` uses fake
 `.invalid` hosts and omits the `files:` section, so `config.LoadConfig`

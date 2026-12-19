@@ -2,16 +2,18 @@
 #
 # deploy.sh — install a goback-server release built by GitHub Actions.
 #
-# Downloads the build-<commit> release, copies it to the goback host, switches
-# the /opt/goback/bin/goback-server symlink and restarts the service. If the new
-# build doesn't come up, it switches back to the previous one. Keeps the newest
-# three builds on the host. Run it again with an older commit to roll back.
+# If the head of master has no build-<commit> release yet, starts the Release
+# workflow and waits for it. Then downloads the release, copies it to the goback
+# host, switches the /opt/goback/bin/goback-server symlink and restarts the
+# service. If the new build doesn't come up, it switches back to the previous
+# one. Keeps the newest three builds on the host. Run it again with an older
+# commit to roll back.
 #
 # Refuses to run while a workflow is active or during the daily backup window.
 #
 # Usage:
-#   scripts/deploy.sh                      # deploy origin/master
-#   scripts/deploy.sh <commit>             # deploy a specific commit
+#   scripts/deploy.sh                      # build (if needed) and deploy origin/master
+#   scripts/deploy.sh <commit>             # deploy an existing release
 #   scripts/deploy.sh --check [<commit>]   # download and check only, no changes
 #
 # Environment: GOBACK_SSH (default root@goback),
@@ -50,6 +52,28 @@ require_idle() {
   [[ "$state" == "idle" ]] || die "goback is not idle (state: $state)"
 }
 
+# Print the id of the latest manual Release run for a commit, if there is one.
+latest_run() {
+  gh run list --workflow release.yml --commit "$1" --event workflow_dispatch \
+    --limit 1 --json databaseId --jq '.[0].databaseId // empty'
+}
+
+# Start the Release workflow on master and wait until it has finished.
+build_release() {
+  local before run=""
+  before="$(latest_run "$1")"
+  gh workflow run release.yml --ref master
+  for _ in $(seq 1 30); do
+    sleep 2
+    run="$(latest_run "$1")"
+    [[ -n "$run" && "$run" != "$before" ]] && break
+    run=""
+  done
+  [[ -n "$run" ]] || die "the Release workflow did not start for $1"
+  gh run watch "$run" --exit-status --interval 10 >/dev/null ||
+    die "the Release workflow failed: gh run view $run --log-failed"
+}
+
 CHECK=false
 if [[ "${1:-}" == "--check" ]]; then
   CHECK=true
@@ -67,9 +91,16 @@ require_idle
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
+if ! gh release view "build-$SHA" >/dev/null 2>&1; then
+  $CHECK && die "no release for $SHA"
+  [[ "$COMMIT" == "$(git rev-parse origin/master)" ]] ||
+    die "no release for $SHA, and only the head of master can be built"
+  echo "No release for $SHA yet, building it on GitHub ..."
+  build_release "$COMMIT"
+fi
+
 echo "Downloading release build-$SHA ..."
-gh release download "build-$SHA" --dir "$TMP" --pattern "$ASSET*" ||
-  die "no release for $SHA (is the CI run on master finished?)"
+gh release download "build-$SHA" --dir "$TMP" --pattern "$ASSET*"
 (cd "$TMP" && shasum -a 256 -c "$ASSET.sha256")
 
 if $CHECK; then
@@ -80,7 +111,7 @@ fi
 echo "Copying to $SSH_HOST ..."
 scp -q "$TMP/$ASSET" "$SSH_HOST:/opt/goback/bin/.goback-server.$SHA.new"
 
-# The download may have taken a while, so check again right before the restart.
+# The build may have taken a while, so check again right before the restart.
 require_idle
 
 echo "Installing and restarting ..."

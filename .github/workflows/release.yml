@@ -1,0 +1,56 @@
+# Publishes goback-server for linux/amd64 as the release build-<commit>.
+# Started by hand: scripts/deploy.sh runs it when the commit has no release yet.
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: make test
+
+  release:
+    if: github.ref == 'refs/heads/master'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build
+        run: |
+          make build-server GIT_COMMIT="${GITHUB_SHA::7}"
+          cd build
+          mv goback-server goback-server-linux-amd64
+          sha256sum goback-server-linux-amd64 > goback-server-linux-amd64.sha256
+          ./goback-server-linux-amd64 --version
+        env:
+          GOOS: linux
+          GOARCH: amd64
+      - name: Publish release
+        run: |
+          gh release create "build-${GITHUB_SHA::7}" \
+            --target "$GITHUB_SHA" \
+            --title "Build ${GITHUB_SHA::7}" \
+            --notes "$(git log -1 --format=%s)" \
+            build/goback-server-linux-amd64 \
+            build/goback-server-linux-amd64.sha256
+        env:
+          GH_TOKEN: ${{ github.token }}

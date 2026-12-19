@@ -31,8 +31,9 @@ Binaries are built to the `build/` directory:
 
 ### Prebuilt server binary
 
-Every merge to `master` publishes a `goback-server` binary for linux/amd64 as a
-[release](https://github.com/nomis52/goback/releases) named `build-<commit>`.
+Prebuilt `goback-server` binaries for linux/amd64 are published as
+[releases](https://github.com/nomis52/goback/releases) named `build-<commit>`.
+The Release workflow builds them from `master` when it is started by hand.
 
 ### Systemd service
 
