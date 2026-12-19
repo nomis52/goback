@@ -29,6 +29,11 @@ Binaries are built to the `build/` directory:
 - `goback-server` - HTTP server with web UI and optional scheduling
 - `goback-poweroff` - Utility to manually power off PBS
 
+### Prebuilt server binary
+
+Every merge to `master` publishes a `goback-server` binary for linux/amd64 as a
+[release](https://github.com/nomis52/goback/releases) named `build-<commit>`.
+
 ### Systemd service
 
 A systemd service file is provided in `systemd/` for running the server as a service.
