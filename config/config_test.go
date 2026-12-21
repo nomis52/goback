@@ -241,6 +241,7 @@ files:
   private_key_path: %s
   token: mytoken
   target: backup-client@pbs!token-name@10.6.0.10:tank
+  change_detection_mode: metadata
   sources:
     - home.pxar:/p1/home
     - root.pxar:/p1/root
@@ -261,6 +262,10 @@ files:
 	assert.Len(t, b.Sources, 2, "Files sources length")
 	assert.Equal(t, "home.pxar:/p1/home", b.Sources[0], "Files first source")
 	assert.Equal(t, "root.pxar:/p1/root", b.Sources[1], "Files second source")
+	assert.Equal(t, "metadata", b.ChangeDetectionMode, "Files change detection mode")
+
+	cfg.Files.ChangeDetectionMode = "mtime"
+	assert.ErrorContains(t, cfg.Validate(), "change_detection_mode")
 }
 
 func TestConfig_SensitiveValues(t *testing.T) {

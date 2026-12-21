@@ -81,6 +81,10 @@ files:
   private_key_path: /path/to/ssh/key
   token: proxmox-backup-client-token
   target: user@pbs!datastore@pbs-server:storage
+  # Optional: legacy, data or metadata (default: the client's own default, legacy).
+  # metadata skips reading files whose size, mtime and other metadata are unchanged
+  # since the last backup. The first run after a switch still reads everything.
+  change_detection_mode: metadata
   sources:
     - name.pxar:/path/to/backup
 

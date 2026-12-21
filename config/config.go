@@ -133,6 +133,10 @@ type FilesConfig struct {
 	Token          string   `yaml:"token" sensitive:"true"`
 	Target         string   `yaml:"target"`
 	Sources        []string `yaml:"sources"`
+	// ChangeDetectionMode is passed to proxmox-backup-client as
+	// --change-detection-mode: "legacy", "data" or "metadata". Empty leaves the
+	// flag out, so the client uses its own default.
+	ChangeDetectionMode string `yaml:"change_detection_mode"`
 }
 
 // MonitoringConfig holds metrics and monitoring settings
@@ -200,6 +204,11 @@ func (c *Config) Validate() error {
 	}
 
 	// Files validation (if files backup is configured)
+	switch c.Files.ChangeDetectionMode {
+	case "", "legacy", "data", "metadata":
+	default:
+		return fmt.Errorf("files change_detection_mode must be legacy, data or metadata, got %q", c.Files.ChangeDetectionMode)
+	}
 	if c.Files.Host != "" {
 		if c.Files.User == "" {
 			return fmt.Errorf("files user is required when host is set")
