@@ -12,6 +12,7 @@ import (
 	"github.com/nomis52/goback/activity"
 	"github.com/nomis52/goback/clients/pbsclient"
 	"github.com/nomis52/goback/metrics"
+	"github.com/nomis52/goback/workflows/pbstask"
 	"github.com/nomis52/goback/workflows/poweron"
 )
 
@@ -95,7 +96,7 @@ func (a *PrunePBS) Execute(ctx context.Context) error {
 		label := fmt.Sprintf("prune job %s", a.PruneJob)
 		labels := prometheus.Labels{"job": a.PruneJob}
 
-		status, elapsed, err := runTask(ctx, a.PBSClient, a.StatusLine, a.Logger, label, a.TaskTimeout,
+		status, elapsed, err := pbstask.Run(ctx, a.PBSClient, a.StatusLine, a.Logger, label, a.TaskTimeout,
 			func(ctx context.Context) (pbsclient.TaskID, error) {
 				return a.PBSClient.RunPruneJob(ctx, a.PruneJob)
 			})

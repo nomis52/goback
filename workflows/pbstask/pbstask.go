@@ -1,4 +1,6 @@
-package maintenance
+// Package pbstask starts tasks on PBS and waits for them to finish, for the workflow
+// activities that drive PBS jobs through its API.
+package pbstask
 
 import (
 	"context"
@@ -20,13 +22,13 @@ const (
 	statusUpdateInterval = 30 * time.Second
 )
 
-// runTask starts a PBS task with start and waits for it to finish, giving up after
+// Run starts a PBS task with start and waits for it to finish, giving up after
 // timeout. label names the task in status lines, logs and errors (e.g. "prune job
 // goback-prune"). It returns the task's final status and how long it took. The
 // error is non-nil when the task could not be started, did not finish in time, or
 // finished unsuccessfully; a task that finished with warnings counts as success
 // and is logged. Giving up on the wait does not stop the task on PBS.
-func runTask(
+func Run(
 	ctx context.Context,
 	client *pbsclient.Client,
 	statusLine *activity.StatusLine,

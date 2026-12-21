@@ -1,4 +1,4 @@
-package maintenance
+package offsite
 
 import (
 	"context"
@@ -12,9 +12,13 @@ import (
 	"github.com/nomis52/goback/activity"
 	"github.com/nomis52/goback/clients/pbsclient"
 	"github.com/nomis52/goback/metrics"
+	"github.com/nomis52/goback/workflows/pbstask"
 )
 
-var ErrMissingSyncJob = errors.New("missing PBS config: sync_job is not set")
+var (
+	ErrMissingSyncJob = errors.New("missing PBS config: sync_job is not set")
+	ErrMissingToken   = errors.New("missing PBS config: token is not set")
+)
 
 const (
 	metricSyncLastSuccess = "sync_last_success"
@@ -22,13 +26,12 @@ const (
 	metricSyncFailure     = "sync_failure"
 )
 
-// SyncPBS runs a sync job that is configured on PBS and waits for it to finish.
+// OffsiteBackup runs a sync job that is configured on PBS and waits for it to finish.
 // What is copied, where to, and how it is encrypted all stay in the PBS job; only
 // goback decides when it runs. Leave the job without a schedule in PBS.
 //
-// Unlike the prune and GC activities it does not depend on PowerOnPBS: PBS must
-// already be on, or the activity fails.
-type SyncPBS struct {
+// It does not depend on PowerOnPBS: PBS must already be on, or the activity fails.
+type OffsiteBackup struct {
 	// Dependencies
 	PBSClient  *pbsclient.Client
 	Logger     *slog.Logger
@@ -46,7 +49,7 @@ type SyncPBS struct {
 	failureCounter    metrics.CounterVec
 }
 
-func (a *SyncPBS) Init() error {
+func (a *OffsiteBackup) Init() error {
 	var err error
 	a.lastSuccessGauge, err = a.Registry.NewGaugeVec(prometheus.GaugeOpts{
 		Name: metricSyncLastSuccess,
@@ -85,12 +88,12 @@ func (a *SyncPBS) Init() error {
 	return nil
 }
 
-func (a *SyncPBS) Execute(ctx context.Context) error {
+func (a *OffsiteBackup) Execute(ctx context.Context) error {
 	return activity.CaptureError(a.StatusLine, func() error {
 		label := fmt.Sprintf("sync job %s", a.SyncJob)
 		labels := prometheus.Labels{"job": a.SyncJob}
 
-		status, elapsed, err := runTask(ctx, a.PBSClient, a.StatusLine, a.Logger, label, a.SyncTimeout,
+		status, elapsed, err := pbstask.Run(ctx, a.PBSClient, a.StatusLine, a.Logger, label, a.SyncTimeout,
 			func(ctx context.Context) (pbsclient.TaskID, error) {
 				return a.PBSClient.RunSyncJob(ctx, a.SyncJob)
 			})

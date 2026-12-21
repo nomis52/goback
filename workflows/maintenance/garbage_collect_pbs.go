@@ -12,6 +12,7 @@ import (
 	"github.com/nomis52/goback/activity"
 	"github.com/nomis52/goback/clients/pbsclient"
 	"github.com/nomis52/goback/metrics"
+	"github.com/nomis52/goback/workflows/pbstask"
 	"github.com/nomis52/goback/workflows/poweron"
 )
 
@@ -90,7 +91,7 @@ func (a *GarbageCollectPBS) Execute(ctx context.Context) error {
 		label := fmt.Sprintf("garbage collection on %s", a.Datastore)
 		labels := prometheus.Labels{"datastore": a.Datastore}
 
-		status, elapsed, err := runTask(ctx, a.PBSClient, a.StatusLine, a.Logger, label, a.TaskTimeout,
+		status, elapsed, err := pbstask.Run(ctx, a.PBSClient, a.StatusLine, a.Logger, label, a.TaskTimeout,
 			func(ctx context.Context) (pbsclient.TaskID, error) {
 				return a.PBSClient.StartGarbageCollection(ctx, a.Datastore)
 			})

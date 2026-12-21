@@ -20,7 +20,6 @@ func validConfig() *config.Config {
 			Token:     "goback@pbs!maint:secret",
 			PruneJob:  "goback-prune",
 			Datastore: "tank",
-			SyncJob:   "offsite",
 		},
 	}
 }
@@ -34,10 +33,9 @@ func activitySet(wf workflow.Workflow) map[string]bool {
 }
 
 // TestMaintenanceWorkflows checks that every public factory builds a workflow with
-// exactly the expected activities. NewWorkflow ("pbs-maintenance") and NewSyncWorkflow
-// ("offsite-sync") are registered with the server; the other two are the halves of
-// pbs-maintenance. All but the sync power PBS on first (via a PowerOnPBS dependency);
-// none of them power PBS off.
+// exactly the expected activities. Only NewWorkflow ("pbs-maintenance") is registered
+// with the server; the other two are its halves. Each one powers PBS on first (via a
+// PowerOnPBS dependency); none of them power PBS off.
 func TestMaintenanceWorkflows(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -69,13 +67,6 @@ func TestMaintenanceWorkflows(t *testing.T) {
 				"maintenance.GarbageCollectPBS": true,
 			},
 		},
-		{
-			name:  "offsite-sync only syncs",
-			build: NewSyncWorkflow,
-			expected: map[string]bool{
-				"maintenance.SyncPBS": true,
-			},
-		},
 	}
 
 	for _, tc := range tests {
@@ -99,7 +90,6 @@ func TestMaintenanceWorkflowsInvalidPBSHost(t *testing.T) {
 		{name: "prune half", build: NewPruneWorkflow},
 		{name: "GC half", build: NewGCWorkflow},
 		{name: "pbs-maintenance", build: NewWorkflow},
-		{name: "offsite-sync", build: NewSyncWorkflow},
 	}
 
 	for _, tc := range tests {

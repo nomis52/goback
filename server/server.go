@@ -65,6 +65,7 @@ import (
 	"github.com/nomis52/goback/workflows/backup"
 	"github.com/nomis52/goback/workflows/demo"
 	"github.com/nomis52/goback/workflows/maintenance"
+	"github.com/nomis52/goback/workflows/offsite"
 	"github.com/nomis52/goback/workflows/poweroff"
 	"github.com/nomis52/goback/workflows/poweron"
 )
@@ -95,7 +96,7 @@ func defaultWorkflowFactories() map[string]runner.WorkflowFactory {
 		"compute-backup":    backup.NewComputeWorkflow,
 		"dir-backup":        backup.NewDirsWorkflow,
 		"pbs-maintenance":   maintenance.NewWorkflow,
-		"offsite-sync":      maintenance.NewSyncWorkflow,
+		"offsite-sync":      offsite.NewWorkflow,
 		"demo":              demo.NewWorkflow,
 	}
 }
