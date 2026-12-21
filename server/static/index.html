@@ -846,7 +846,10 @@
 
             activeFetches.add(runId);
             try {
-                const executions = await fetchJSON(`/api/history/logs?id=${runId}`);
+                // Cache in display order: rows and log downloads both look up
+                // activities by index in this list.
+                const executions = sortByExecutionOrder(
+                    await fetchJSON(`/api/history/logs?id=${runId}`) || []);
                 logsCache.set(runId, executions);
                 return executions;
             } catch (err) {
@@ -924,8 +927,6 @@
             if (!executions || executions.length === 0) {
                 return '<div class="empty-state" style="padding: 1rem;">No activity details available</div>';
             }
-
-            executions = sortByExecutionOrder(executions);
 
             return `
                 <table style="background-color: var(--bg-primary); margin: 0; width: 100%;">
