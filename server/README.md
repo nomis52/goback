@@ -18,7 +18,7 @@ Access the dashboard at `http://localhost:8080/` (or your configured address).
 The dashboard shows:
 - **PBS Server status** - Current power state via IPMI (on/off)
 - **Backup status** - Whether a backup is running or idle, with timing info
-- **Actions** - Button to trigger a new backup run
+- **Actions** - Buttons to trigger a new backup run and to pause all workflows for 24 hours
 - **Run history** - Table of past backup runs with status, timing, and errors
 
 The UI auto-refreshes every 5 seconds.
@@ -34,6 +34,8 @@ The UI auto-refreshes every 5 seconds.
 | `/config` | GET | Returns current configuration as YAML |
 | `/reload` | POST | Reloads configuration from disk |
 | `/run` | POST | Triggers a backup run |
+| `/pause` | POST | Pauses all workflows for 24 hours |
+| `/resume` | POST | Ends the pause early |
 
 ## Package Structure
 
@@ -45,8 +47,10 @@ server/
 │   ├── health.go      # GET /health
 │   ├── history.go     # GET /api/history
 │   ├── interfaces.go  # Shared interfaces
+│   ├── pause.go       # POST /pause
 │   ├── power.go       # Power on/off operations
 │   ├── reload.go      # POST /reload
+│   ├── resume.go      # POST /resume
 │   └── run.go         # POST /run
 ├── runner/            # Backup run execution
 │   ├── runner.go      # Runner implementation
@@ -101,6 +105,7 @@ This separation ensures that configuration changes take effect on the next run w
 The runner manages backup execution:
 
 - Prevents concurrent runs (returns `ErrRunInProgress`)
+- Blocks new runs while paused (returns `ErrPaused`); the pause is in memory only, so a restart clears it
 - Tracks current run status
 - Maintains history of completed runs (default: last 100)
 - Creates fresh dependencies for each run from current config

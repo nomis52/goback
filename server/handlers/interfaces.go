@@ -6,6 +6,8 @@
 package handlers
 
 import (
+	"time"
+
 	"github.com/nomis52/goback/config"
 	"github.com/nomis52/goback/server/runner"
 )
@@ -23,6 +25,12 @@ type Reloader interface {
 // BackupRunner can start backup runs.
 type BackupRunner interface {
 	Run(workflows []string) error
+}
+
+// Pauser can block new runs for a period of time.
+type Pauser interface {
+	Pause(time.Duration) time.Time
+	Resume()
 }
 
 // HistoryProvider provides access to run history.

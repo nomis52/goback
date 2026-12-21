@@ -13,6 +13,8 @@
 //   - GET /config - Returns current configuration as YAML
 //   - POST /reload - Reloads configuration from disk
 //   - POST /run - Triggers a backup run
+//   - POST /pause - Pauses all workflows for 24 hours (in memory only)
+//   - POST /resume - Ends the pause early
 //
 // # Architecture
 //
@@ -314,17 +316,29 @@ func (s *Server) NextRun() *time.Time {
 }
 
 // NextTrigger returns information about the next scheduled trigger, or nil if no cron is configured.
+// While workflows are paused, this is the first trigger after the pause ends, since earlier ones
+// will not run.
 func (s *Server) NextTrigger() *cron.NextTriggerInfo {
 	if s.cronTrigger == nil {
 		return nil
 	}
 
-	info := s.cronTrigger.NextTrigger()
+	after := time.Now()
+	if until := s.runner.PausedUntil(); until != nil {
+		after = *until
+	}
+
+	info := s.cronTrigger.NextTriggerAfter(after)
 	if info.Time.IsZero() {
 		return nil
 	}
 
 	return &info
+}
+
+// PausedUntil returns the time the current pause ends, or nil if workflows are not paused.
+func (s *Server) PausedUntil() *time.Time {
+	return s.runner.PausedUntil()
 }
 
 // Status returns the current run summary and activity executions by delegating to the runner.
@@ -414,6 +428,8 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	configHandler := handlers.NewConfigHandler(s)
 	reloadHandler := handlers.NewReloadHandler(s.logger, s)
 	runHandler := handlers.NewRunHandler(s.runner)
+	pauseHandler := handlers.NewPauseHandler(s.runner)
+	resumeHandler := handlers.NewResumeHandler(s.runner)
 	historyHandler := handlers.NewHistoryHandler(s.runner)
 	historyLogsHandler := handlers.NewHistoryLogsHandler(s.runner)
 	apiStatusHandler := handlers.NewAPIStatusHandler(s.logger, s)
@@ -432,6 +448,8 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /config", configHandler)
 	mux.Handle("POST /reload", reloadHandler)
 	mux.Handle("POST /run", runHandler)
+	mux.Handle("POST /pause", pauseHandler)
+	mux.Handle("POST /resume", resumeHandler)
 
 	// Prometheus metrics endpoint
 	mux.Handle("GET /metrics", s.metricsRegistry.Handler())

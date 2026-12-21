@@ -195,6 +195,11 @@ The dashboard shows:
 - Next scheduled run time
 - History of completed runs
 
+**Pause 24h** stops any workflow from starting, scheduled or manual, for 24 hours.
+A run already in progress carries on. Scheduled runs that fall inside the pause are
+skipped, not caught up. **Resume** ends the pause early. The pause is only held in
+memory, so restarting the server also clears it.
+
 ### HTTP API
 
 | Endpoint | Method | Description |
@@ -206,6 +211,8 @@ The dashboard shows:
 | `/config` | GET | Current configuration |
 | `/reload` | POST | Reload configuration from disk |
 | `/run` | POST | Trigger a backup run |
+| `/pause` | POST | Pause all workflows for 24 hours |
+| `/resume` | POST | End the pause early |
 
 ### Manual power off
 
