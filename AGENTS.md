@@ -6,6 +6,35 @@ This file provides guidance to agents when working with code in this repository.
 
 Goback is a PBS (Proxmox Backup Server) backup automation system written in Go. It orchestrates the backup workflow: powering on the PBS server via IPMI, backing up VMs/LXCs from Proxmox and file-based backups via SSH, then powering down PBS to save energy. It includes both a CLI tool for one-time runs and an HTTP server with web UI for monitoring and scheduling.
 
+## Development Workflow
+
+Every change follows this end-to-end lifecycle, isolated in its own worktree so
+`master` always stays clean and releasable:
+
+1. **Create a worktree** on its own branch off `origin/master`, e.g.
+   `git worktree add ../goback-<topic> -b worktree-<topic> origin/master`. All
+   build/test/run steps below happen inside that worktree.
+2. **Verify the build:** `make build`, `make test`, and `make fmt`.
+3. **Demo it:** `scripts/demo-start.sh` (the `goback-demo` skill) launches the
+   web UI against safe demo config (`cfg/demo.yaml` + `cfg/demo-workflows.yaml`
+   — no real infra) on an automatically chosen free port; inspect the change at
+   the URL it prints, then `scripts/demo-stop.sh` to tear it down.
+4. **Get the user's OK** on the demo before proposing a PR.
+5. **Open a PR:** push the branch and `gh pr create`. Keep each PR scoped to a
+   single change. Wait for the user's OK to merge.
+6. **Merge and clean up** (after the user approves): `scripts/merge.sh` (the
+   `goback-merge` skill) merges the PR, pulls `master`, and removes the
+   worktree + branch.
+7. **Release** (only when the user asks; merging does not build anything): start
+   the Release workflow with `gh workflow run release.yml --ref master`. It
+   tests `master` and publishes `goback-server` as the release `build-<commit>`.
+
+The demo configs are safe by construction: `cfg/demo-workflows.yaml` uses fake
+`.invalid` hosts and omits the `files:` section, so `config.LoadConfig`
+validates without contacting any host or reading an SSH key, and only the
+sleep-based `demo` workflow is meant to run against it. **Never point the demo
+at the real `config.yaml`.**
+
 ## Build and Test Commands
 
 ```bash
@@ -35,6 +64,12 @@ make clean
 
 # Server mode with web UI (takes server config, not workflow config)
 ./build/goback-server --config cfg/test.yaml
+
+# Demo mode (safe, no real infra): build + launch, then tear down.
+# A free port is chosen automatically so concurrent demos don't collide.
+scripts/demo-start.sh          # prints the URL
+scripts/demo-start.sh --run    # also trigger the demo workflow
+scripts/demo-stop.sh           # stop the server and remove demo-state
 
 # Or run directly with go
 go run ./cmd/server --config cfg/test.yaml
@@ -97,6 +132,7 @@ The **runner** (server/runner/) prevents concurrent runs, tracks current status,
 - `orchestrator/` - Dependency-resolved activity execution engine
 - `workflows/backup/` - Backup workflow and activities (PowerOnPBS, BackupVMs, BackupDirs)
 - `workflows/poweroff/` - Power-off workflow and activity (PowerOffPBS)
+- `workflows/maintenance/` - PBS maintenance workflows and activities (PrunePBS, GarbageCollectPBS)
 - `config/` - YAML configuration loading and validation
 - `clients/ipmiclient/` - IPMI controller for power management
 - `clients/pbsclient/` - PBS API client
@@ -141,7 +177,7 @@ See [TESTING.md](TESTING.md) for testing-specific rules and patterns.
 
 Configuration is in YAML format. See config.yaml for example. Key sections:
 
-- `pbs` - PBS server host, IPMI credentials, timeouts
+- `pbs` - PBS server host, IPMI credentials, timeouts, and the optional API token / prune job / datastore for the maintenance workflows
 - `proxmox` - Proxmox host, API token, storage name, backup timeout
 - `compute` - VM/LXC backup settings (max age, mode, compression)
 - `files` - SSH-based file backup configuration
@@ -179,7 +215,7 @@ The config package (config/config.go:1) provides validation, defaults, and loadi
 
 ## Dependencies
 
-- Go 1.23+
+- Go 1.27+
 - Prometheus client for metrics
 - robfig/cron for scheduling
 - testify for testing

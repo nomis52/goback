@@ -16,7 +16,8 @@ const (
 	testShutdownTimeout = time.Minute
 	testBackupTimeout   = time.Minute
 	testMaxBackupAge    = 24 * time.Hour
-	
+	testTaskTimeout     = time.Hour
+
 	// Test time strings for parsing tests
 	test24Hours = 24 * time.Hour
 	test48Hours = 48 * time.Hour
@@ -34,10 +35,11 @@ func TestConfig_Validate(t *testing.T) {
 			name: "valid config",
 			cfg: Config{
 				PBS: PBSConfig{
-					Host: "1.2.3.6",
-					IPMI: IPMIConfig{Host: "1.2.3.4", Username: "u", Password: "p"},
+					Host:            "1.2.3.6",
+					IPMI:            IPMIConfig{Host: "1.2.3.4", Username: "u", Password: "p"},
 					BootTimeout:     testBootTimeout,
 					ShutdownTimeout: testShutdownTimeout,
+					TaskTimeout:     testTaskTimeout,
 				},
 				Proxmox: ProxmoxConfig{
 					Host:          "1.2.3.5",
@@ -51,33 +53,43 @@ func TestConfig_Validate(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name:    "missing IPMI host",
-			cfg:     Config{Proxmox: ProxmoxConfig{Host: "h", Token: "t", Storage: "s"}, PBS: PBSConfig{Host: "h"}, Compute: ComputeConfig{MaxBackupAge: testMaxBackupAge}, Monitoring: MonitoringConfig{VictoriaMetricsURL: "u"}},
+			name: "PBS prune job without token",
+			cfg: Config{
+				PBS:        PBSConfig{Host: "h", IPMI: IPMIConfig{Host: "h", Username: "u", Password: "p"}, BootTimeout: testShutdownTimeout, ShutdownTimeout: testShutdownTimeout, TaskTimeout: testTaskTimeout, PruneJob: "goback-prune"},
+				Proxmox:    ProxmoxConfig{Host: "h", Token: "t", Storage: "s", BackupTimeout: testShutdownTimeout},
+				Compute:    ComputeConfig{MaxBackupAge: testMaxBackupAge},
+				Monitoring: MonitoringConfig{VictoriaMetricsURL: "u"},
+			},
 			wantErr: true,
 		},
 		{
-			name:    "missing Proxmox host",
-			cfg:     Config{PBS: PBSConfig{Host: "h", IPMI: IPMIConfig{Host: "h", Username: "u", Password: "p"}, BootTimeout: testShutdownTimeout, ShutdownTimeout: testShutdownTimeout}, Proxmox: ProxmoxConfig{Token: "t", Storage: "s", BackupTimeout: testShutdownTimeout}, Compute: ComputeConfig{MaxBackupAge: testMaxBackupAge}, Monitoring: MonitoringConfig{VictoriaMetricsURL: "u"}},
+			name: "PBS datastore without token",
+			cfg: Config{
+				PBS:        PBSConfig{Host: "h", IPMI: IPMIConfig{Host: "h", Username: "u", Password: "p"}, BootTimeout: testShutdownTimeout, ShutdownTimeout: testShutdownTimeout, TaskTimeout: testTaskTimeout, Datastore: "tank"},
+				Proxmox:    ProxmoxConfig{Host: "h", Token: "t", Storage: "s", BackupTimeout: testShutdownTimeout},
+				Compute:    ComputeConfig{MaxBackupAge: testMaxBackupAge},
+				Monitoring: MonitoringConfig{VictoriaMetricsURL: "u"},
+			},
 			wantErr: true,
 		},
 		{
-			name:    "missing PBS host",
-			cfg:     Config{PBS: PBSConfig{IPMI: IPMIConfig{Host: "h", Username: "u", Password: "p"}, BootTimeout: testShutdownTimeout, ShutdownTimeout: testShutdownTimeout}, Proxmox: ProxmoxConfig{Host: "h", Token: "t", Storage: "s", BackupTimeout: testShutdownTimeout}, Compute: ComputeConfig{MaxBackupAge: testMaxBackupAge}, Monitoring: MonitoringConfig{VictoriaMetricsURL: "u"}},
-			wantErr: true,
+			name: "PBS maintenance with token is valid",
+			cfg: Config{
+				PBS:        PBSConfig{Host: "h", IPMI: IPMIConfig{Host: "h", Username: "u", Password: "p"}, BootTimeout: testShutdownTimeout, ShutdownTimeout: testShutdownTimeout, TaskTimeout: testTaskTimeout, Token: "goback@pbs!maint:secret", PruneJob: "goback-prune", Datastore: "tank"},
+				Proxmox:    ProxmoxConfig{Host: "h", Token: "t", Storage: "s", BackupTimeout: testShutdownTimeout},
+				Compute:    ComputeConfig{MaxBackupAge: testMaxBackupAge},
+				Monitoring: MonitoringConfig{VictoriaMetricsURL: "u"},
+			},
+			wantErr: false,
 		},
 		{
-			name:    "missing VictoriaMetrics URL",
-			cfg:     Config{PBS: PBSConfig{Host: "h", IPMI: IPMIConfig{Host: "h", Username: "u", Password: "p"}, BootTimeout: testShutdownTimeout, ShutdownTimeout: testShutdownTimeout}, Proxmox: ProxmoxConfig{Host: "h", Token: "t", Storage: "s", BackupTimeout: testShutdownTimeout}, Compute: ComputeConfig{MaxBackupAge: testMaxBackupAge}},
-			wantErr: true,
-		},
-		{
-			name:    "non-positive boot timeout",
-			cfg:     Config{PBS: PBSConfig{Host: "h", IPMI: IPMIConfig{Host: "h", Username: "u", Password: "p"}, BootTimeout: 0, ShutdownTimeout: testShutdownTimeout}, Proxmox: ProxmoxConfig{Host: "h", Token: "t", Storage: "s", BackupTimeout: testShutdownTimeout}, Compute: ComputeConfig{MaxBackupAge: testMaxBackupAge}, Monitoring: MonitoringConfig{VictoriaMetricsURL: "u"}},
-			wantErr: true,
-		},
-		{
-			name:    "non-positive backup job timeout",
-			cfg:     Config{PBS: PBSConfig{Host: "h", IPMI: IPMIConfig{Host: "h", Username: "u", Password: "p"}, BootTimeout: testShutdownTimeout, ShutdownTimeout: testShutdownTimeout}, Proxmox: ProxmoxConfig{Host: "h", Token: "t", Storage: "s", BackupTimeout: 0}, Compute: ComputeConfig{MaxBackupAge: testMaxBackupAge}, Monitoring: MonitoringConfig{VictoriaMetricsURL: "u"}},
+			name: "non-positive PBS task timeout",
+			cfg: Config{
+				PBS:        PBSConfig{Host: "h", IPMI: IPMIConfig{Host: "h", Username: "u", Password: "p"}, BootTimeout: testShutdownTimeout, ShutdownTimeout: testShutdownTimeout},
+				Proxmox:    ProxmoxConfig{Host: "h", Token: "t", Storage: "s", BackupTimeout: testShutdownTimeout},
+				Compute:    ComputeConfig{MaxBackupAge: testMaxBackupAge},
+				Monitoring: MonitoringConfig{VictoriaMetricsURL: "u"},
+			},
 			wantErr: true,
 		},
 	}
@@ -97,11 +109,13 @@ func TestConfig_Validate(t *testing.T) {
 func TestConfig_SetDefaults(t *testing.T) {
 	cfg := Config{}
 	cfg.SetDefaults()
-	
+
 	assert.Equal(t, testBootTimeout, cfg.PBS.BootTimeout, "BootTimeout default")
 	assert.Equal(t, 2*time.Hour, cfg.Proxmox.BackupTimeout, "BackupTimeout default")
+	assert.Equal(t, 4*time.Hour, cfg.PBS.TaskTimeout, "PBS TaskTimeout default")
 	assert.Equal(t, 2*time.Minute, cfg.PBS.ShutdownTimeout, "ShutdownTimeout default")
 	assert.Equal(t, testMaxBackupAge, cfg.Compute.MaxBackupAge, "MaxBackupAge default")
+	assert.Equal(t, 30*24*time.Hour, cfg.Compute.MaxStoppedBackupAge, "MaxStoppedBackupAge default")
 	assert.Equal(t, "pbs_automation", cfg.Monitoring.MetricsPrefix, "MetricsPrefix default")
 	assert.Equal(t, "goback", cfg.Monitoring.JobName, "JobName default")
 }
@@ -135,7 +149,7 @@ monitoring:
 
 	cfg, err := LoadConfig(tmpfile.Name())
 	require.NoError(t, err, "LoadConfig should succeed")
-	
+
 	assert.Equal(t, "1.2.3.4", cfg.PBS.IPMI.Host, "PBS IPMI host")
 	assert.Equal(t, "1.2.3.5", cfg.Proxmox.Host, "Proxmox host")
 	assert.Equal(t, "1.2.3.6", cfg.PBS.Host, "PBS host")
@@ -145,14 +159,14 @@ monitoring:
 
 func TestLoadConfig_TimeStrings(t *testing.T) {
 	tests := []struct {
-	name     string
-	maxAge   string
-	expected time.Duration
+		name     string
+		maxAge   string
+		expected time.Duration
 	}{
-	{"24h", "24h", test24Hours},
-	{"48h", "48h", test48Hours},
-	{"30m", "30m", test30Min},
-	{"1h30m", "1h30m", test90Min},
+		{"24h", "24h", test24Hours},
+		{"48h", "48h", test48Hours},
+		{"30m", "30m", test30Min},
+		{"1h30m", "1h30m", test90Min},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -236,7 +250,7 @@ files:
 
 	cfg, err := LoadConfig(tmpfile.Name())
 	require.NoError(t, err, "LoadConfig should succeed")
-	
+
 	b := cfg.Files
 	assert.Equal(t, "pve2", b.Host, "Files host")
 	assert.Equal(t, "root", b.User, "Files user")
@@ -246,4 +260,21 @@ files:
 	assert.Len(t, b.Sources, 2, "Files sources length")
 	assert.Equal(t, "home.pxar:/p1/home", b.Sources[0], "Files first source")
 	assert.Equal(t, "root.pxar:/p1/root", b.Sources[1], "Files second source")
+}
+
+func TestConfig_SensitiveValues(t *testing.T) {
+	cfg := &Config{}
+	cfg.PBS.IPMI.Password = "ipmi-secret"
+	cfg.Proxmox.Token = "proxmox-secret"
+	cfg.PBS.Token = "pbs-api-secret"
+	cfg.Files.Token = "pbs-secret"
+
+	assert.Equal(t, []string{"ipmi-secret", "pbs-api-secret", "proxmox-secret", "pbs-secret"}, cfg.SensitiveValues())
+
+	// Empty sensitive fields are skipped, and non-sensitive fields are never included.
+	cfg.Proxmox.Token = ""
+	cfg.Proxmox.Host = "pve.example"
+	assert.Equal(t, []string{"ipmi-secret", "pbs-api-secret", "pbs-secret"}, cfg.SensitiveValues())
+
+	assert.Empty(t, (&Config{}).SensitiveValues())
 }

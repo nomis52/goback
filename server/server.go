@@ -13,6 +13,8 @@
 //   - GET /config - Returns current configuration as YAML
 //   - POST /reload - Reloads configuration from disk
 //   - POST /run - Triggers a backup run
+//   - POST /pause - Pauses all workflows for 24 hours (in memory only)
+//   - POST /resume - Ends the pause early
 //
 // # Architecture
 //
@@ -61,10 +63,10 @@ import (
 	"github.com/nomis52/goback/server/runner"
 	"github.com/nomis52/goback/workflow"
 	"github.com/nomis52/goback/workflows/backup"
-	"github.com/nomis52/goback/workflows/computebackup"
 	"github.com/nomis52/goback/workflows/demo"
+	"github.com/nomis52/goback/workflows/maintenance"
 	"github.com/nomis52/goback/workflows/poweroff"
-	"github.com/nomis52/goback/workflows/serialfullbackup"
+	"github.com/nomis52/goback/workflows/poweron"
 )
 
 //go:embed static
@@ -77,14 +79,22 @@ const (
 	defaultListenAddr      = ":8080"
 )
 
-// defaultWorkflowFactories returns the standard workflow factories for backup, compute-backup, poweroff, and demo workflows.
+// defaultWorkflowFactories returns the standard workflow factories. Each backup
+// workflow powers PBS on itself (via a PowerOnPBS dependency), so a run only needs to
+// stack the backup with power-off (e.g. combined-backup → power-off) from the cron
+// config or the UI. The PBS maintenance workflow (prune, then GC) slots in between the
+// backup and power-off the same way. Standalone power-on/power-off remain available
+// for manual use.
 func defaultWorkflowFactories() map[string]runner.WorkflowFactory {
 	return map[string]runner.WorkflowFactory{
-		"full-backup":        backup.NewWorkflow,
-		"compute-backup":     computebackup.NewWorkflow,
-		"serial-full-backup": serialfullbackup.NewWorkflow,
-		"poweroff":           poweroff.NewWorkflow,
-		"demo":               demo.NewWorkflow,
+		"power-on":          poweron.NewWorkflow,
+		"power-off":         poweroff.NewWorkflow,
+		"combined-backup":   backup.NewCombinedWorkflow,
+		"sequential-backup": backup.NewSequentialWorkflow,
+		"compute-backup":    backup.NewComputeWorkflow,
+		"dir-backup":        backup.NewDirsWorkflow,
+		"pbs-maintenance":   maintenance.NewWorkflow,
+		"demo":              demo.NewWorkflow,
 	}
 }
 
@@ -96,20 +106,20 @@ type serverDeps struct {
 
 // Server is the HTTP server for the goback web interface.
 type Server struct {
-	addr            string
-	configPath      string
-	stateDir        string
-	logger          *slog.Logger
-	logLevel        *slog.LevelVar
-	deps            atomic.Pointer[serverDeps]
-	httpServer      *http.Server
-	runner          *runner.Runner
-	store           *runner.DiskStore
-	cronTrigger     *cron.CronTriggerManager
-	cronConfig      []serverconfig.CronTrigger
-	tlsCert    string
-	tlsKey     string
-	properties ServerProperties
+	addr        string
+	configPath  string
+	stateDir    string
+	logger      *slog.Logger
+	logLevel    *slog.LevelVar
+	deps        atomic.Pointer[serverDeps]
+	httpServer  *http.Server
+	runner      *runner.Runner
+	store       *runner.DiskStore
+	cronTrigger *cron.CronTriggerManager
+	cronConfig  []serverconfig.CronTrigger
+	tlsCert     string
+	tlsKey      string
+	properties  ServerProperties
 
 	// Metrics
 	metricsRegistry *metrics.ScrapeRegistry
@@ -306,17 +316,29 @@ func (s *Server) NextRun() *time.Time {
 }
 
 // NextTrigger returns information about the next scheduled trigger, or nil if no cron is configured.
+// While workflows are paused, this is the first trigger after the pause ends, since earlier ones
+// will not run.
 func (s *Server) NextTrigger() *cron.NextTriggerInfo {
 	if s.cronTrigger == nil {
 		return nil
 	}
 
-	info := s.cronTrigger.NextTrigger()
+	after := time.Now()
+	if until := s.runner.PausedUntil(); until != nil {
+		after = *until
+	}
+
+	info := s.cronTrigger.NextTriggerAfter(after)
 	if info.Time.IsZero() {
 		return nil
 	}
 
 	return &info
+}
+
+// PausedUntil returns the time the current pause ends, or nil if workflows are not paused.
+func (s *Server) PausedUntil() *time.Time {
+	return s.runner.PausedUntil()
 }
 
 // Status returns the current run summary and activity executions by delegating to the runner.
@@ -406,6 +428,8 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	configHandler := handlers.NewConfigHandler(s)
 	reloadHandler := handlers.NewReloadHandler(s.logger, s)
 	runHandler := handlers.NewRunHandler(s.runner)
+	pauseHandler := handlers.NewPauseHandler(s.runner)
+	resumeHandler := handlers.NewResumeHandler(s.runner)
 	historyHandler := handlers.NewHistoryHandler(s.runner)
 	historyLogsHandler := handlers.NewHistoryLogsHandler(s.runner)
 	apiStatusHandler := handlers.NewAPIStatusHandler(s.logger, s)
@@ -424,6 +448,8 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /config", configHandler)
 	mux.Handle("POST /reload", reloadHandler)
 	mux.Handle("POST /run", runHandler)
+	mux.Handle("POST /pause", pauseHandler)
+	mux.Handle("POST /resume", resumeHandler)
 
 	// Prometheus metrics endpoint
 	mux.Handle("GET /metrics", s.metricsRegistry.Handler())

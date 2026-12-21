@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -327,7 +328,7 @@ func TestTaskStatus(t *testing.T) {
 	}
 }
 
-func TestLastStopTime(t *testing.T) {
+func TestLastStateChange(t *testing.T) {
 	tests := []struct {
 		name           string
 		node           string
@@ -339,10 +340,10 @@ func TestLastStopTime(t *testing.T) {
 		wantUnix       int64
 	}{
 		{
-			name:    "picks most recent stop task",
-			node:    "pve2",
-			vmid:    101,
-			status:  http.StatusOK,
+			name:   "picks most recent state change",
+			node:   "pve2",
+			vmid:   101,
+			status: http.StatusOK,
 			serverResponse: `{"data": [
 				{"upid": "UPID:...", "type": "qmshutdown", "id": "101", "status": "OK", "starttime": 1700000000, "endtime": 1700000030},
 				{"upid": "UPID:...", "type": "qmstop", "id": "101", "status": "OK", "starttime": 1700009000, "endtime": 1700009005},
@@ -352,19 +353,39 @@ func TestLastStopTime(t *testing.T) {
 			wantUnix:  1700009005,
 		},
 		{
-			name:    "ignores non-stop, running, and failed tasks",
-			node:    "pve2",
-			vmid:    100,
-			status:  http.StatusOK,
+			name:   "counts start tasks and ignores other types",
+			node:   "pve2",
+			vmid:   100,
+			status: http.StatusOK,
 			serverResponse: `{"data": [
-				{"upid": "UPID:...", "type": "vzdump", "id": "100", "status": "OK", "starttime": 1700000000, "endtime": 1700000500},
-				{"upid": "UPID:...", "type": "qmstart", "id": "100", "status": "OK", "starttime": 1700001000, "endtime": 1700001010},
-				{"upid": "UPID:...", "type": "qmstop", "id": "100", "status": "", "starttime": 1700002000, "endtime": 0},
-				{"upid": "UPID:...", "type": "qmstop", "id": "100", "status": "some error", "starttime": 1700003000, "endtime": 1700003005},
-				{"upid": "UPID:...", "type": "qmshutdown", "id": "100", "status": "OK", "starttime": 1700004000, "endtime": 1700004020}
+				{"upid": "UPID:...", "type": "vzstop", "id": "100", "status": "OK", "starttime": 1700001000, "endtime": 1700001010},
+				{"upid": "UPID:...", "type": "vzstart", "id": "100", "status": "OK", "starttime": 1700002000, "endtime": 1700002005},
+				{"upid": "UPID:...", "type": "vzdump", "id": "100", "status": "OK", "starttime": 1700003000, "endtime": 1700003500}
 			]}`,
 			wantFound: true,
-			wantUnix:  1700004020,
+			wantUnix:  1700002005,
+		},
+		{
+			name:   "counts failed tasks",
+			node:   "pve2",
+			vmid:   100,
+			status: http.StatusOK,
+			serverResponse: `{"data": [
+				{"upid": "UPID:...", "type": "qmstart", "id": "100", "status": "some error", "starttime": 1700003000, "endtime": 1700003005}
+			]}`,
+			wantFound: true,
+			wantUnix:  1700003005,
+		},
+		{
+			name:   "uses start time when there is no end time",
+			node:   "pve2",
+			vmid:   100,
+			status: http.StatusOK,
+			serverResponse: `{"data": [
+				{"upid": "UPID:...", "type": "qmstop", "id": "100", "status": "", "starttime": 1700002000, "endtime": 0}
+			]}`,
+			wantFound: true,
+			wantUnix:  1700002000,
 		},
 		{
 			name:           "no matching tasks",
@@ -424,7 +445,7 @@ func TestLastStopTime(t *testing.T) {
 			client, err := New(ts.URL)
 			require.NoError(t, err)
 
-			stopTime, found, err := client.LastStopTime(context.Background(), tt.node, tt.vmid)
+			changed, found, err := client.LastStateChange(context.Background(), tt.node, tt.vmid)
 
 			if tt.wantErr != "" {
 				require.Error(t, err)
@@ -435,10 +456,72 @@ func TestLastStopTime(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantFound, found)
 			if tt.wantFound {
-				assert.Equal(t, tt.wantUnix, stopTime.Unix())
+				assert.Equal(t, tt.wantUnix, changed.Unix())
 			} else {
-				assert.True(t, stopTime.IsZero())
+				assert.True(t, changed.IsZero())
 			}
+		})
+	}
+}
+
+func TestCanAuditTasks(t *testing.T) {
+	tests := []struct {
+		name           string
+		serverResponse string
+		status         int
+		want           bool
+		wantErr        string
+	}{
+		{
+			name:           "granted",
+			serverResponse: `{"data":{"/nodes/pve2":{"Sys.Audit":1,"VM.Audit":1}}}`,
+			status:         http.StatusOK,
+			want:           true,
+		},
+		{
+			name:           "granted without propagation",
+			serverResponse: `{"data":{"/nodes/pve2":{"Sys.Audit":0}}}`,
+			status:         http.StatusOK,
+			want:           true,
+		},
+		{
+			name:           "not granted",
+			serverResponse: `{"data":{"/nodes/pve2":{"VM.Audit":1,"VM.Backup":1}}}`,
+			status:         http.StatusOK,
+		},
+		{
+			name:           "no permissions",
+			serverResponse: `{"data":{}}`,
+			status:         http.StatusOK,
+		},
+		{
+			name:    "http error",
+			status:  http.StatusInternalServerError,
+			wantErr: "unexpected status code: 500",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "/api2/json/access/permissions", r.URL.Path)
+				assert.Equal(t, "/nodes/pve2", r.URL.Query().Get("path"))
+				w.WriteHeader(tt.status)
+				w.Write([]byte(tt.serverResponse))
+			}))
+			defer ts.Close()
+
+			client, err := New(ts.URL)
+			require.NoError(t, err)
+
+			got, err := client.CanAuditTasks(context.Background(), "pve2")
+			if tt.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }
@@ -482,8 +565,6 @@ func TestNewAndOptions(t *testing.T) {
 		assert.Equal(t, "pve2", client.Host())
 	})
 }
-
-
 
 func TestBackup(t *testing.T) {
 	tests := []struct {
@@ -623,6 +704,55 @@ func TestBackup(t *testing.T) {
 					tt.verifyFn(t, taskID)
 				}
 			}
+		})
+	}
+}
+
+func TestStatusErrorIncludesDetail(t *testing.T) {
+	tests := []struct {
+		name    string
+		body    string
+		want    string
+		notWant string
+	}{
+		{
+			name: "body detail is surfaced",
+			body: "storage 'pbs' is not online",
+			want: "storage 'pbs' is not online",
+		},
+		{
+			name:    "empty proxmox envelope is omitted",
+			body:    `{"data":null}`,
+			notWant: `{"data":null}`,
+		},
+		{
+			name: "long body is truncated",
+			body: strings.Repeat("x", maxErrorBodyBytes*2),
+			want: strings.Repeat("x", maxErrorBodyBytes),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusInternalServerError)
+				w.Write([]byte(tt.body))
+			}))
+			defer ts.Close()
+
+			client, err := New(ts.URL)
+			require.NoError(t, err)
+
+			_, err = client.ListBackups(context.Background(), "pve2", "pbs")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "unexpected status code: 500")
+			if tt.want != "" {
+				assert.Contains(t, err.Error(), tt.want)
+			}
+			if tt.notWant != "" {
+				assert.NotContains(t, err.Error(), tt.notWant)
+			}
+			assert.Less(t, len(err.Error()), maxErrorBodyBytes*2)
 		})
 	}
 }

@@ -57,7 +57,7 @@ func (h *RunHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	err := h.runner.Run(req.Workflows)
 	if err != nil {
-		if errors.Is(err, runner.ErrRunInProgress) {
+		if errors.Is(err, runner.ErrRunInProgress) || errors.Is(err, runner.ErrPaused) {
 			writeJSON(w, http.StatusConflict, ErrorResponse{
 				Error: err.Error(),
 			})

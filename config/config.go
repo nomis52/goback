@@ -16,10 +16,16 @@ const (
 	defaultShutdownTimeout  = 2 * time.Minute
 	defaultBackupJobTimeout = 2 * time.Hour
 
+	// defaultPBSTaskTimeout bounds how long the maintenance workflows wait for a
+	// PBS prune or garbage-collection task. The first GC on a datastore that has
+	// never been pruned can take hours on spinning disks.
+	defaultPBSTaskTimeout = 4 * time.Hour
+
 	// Default backup settings
-	defaultMaxAge     = 24 * time.Hour // 24 hours default
-	defaultBackupMode = "snapshot"     // default backup mode
-	defaultCompress   = "1"            // default compression enabled (1 = gzip)
+	defaultMaxAge        = 24 * time.Hour      // 24 hours default
+	defaultMaxStoppedAge = 30 * 24 * time.Hour // 30 days default
+	defaultBackupMode    = "snapshot"          // default backup mode
+	defaultCompress      = "1"                 // default compression enabled (1 = gzip)
 
 	// Default monitoring settings
 	defaultMetricsPrefix = "pbs_automation"
@@ -64,6 +70,28 @@ type PBSConfig struct {
 
 	// ShutdownTimeout is the maximum time to wait for graceful shutdown
 	ShutdownTimeout time.Duration `yaml:"shutdown_timeout"`
+
+	// The remaining fields configure datastore maintenance (pruning old snapshots
+	// and garbage-collecting the chunks they referenced), driven through the PBS
+	// API by the pbs-maintenance workflow. They are
+	// optional; those workflows fail with a clear error when a field they need is
+	// missing.
+
+	// Token is a PBS API token in "user@realm!tokenname:secret" form. It needs
+	// Datastore.Modify on the datastore (both to run the prune job and to start GC).
+	Token string `yaml:"token" sensitive:"true"`
+
+	// PruneJob is the ID of the PBS prune job to run. Keep the job disabled in PBS
+	// so its scheduler never starts it; goback runs it at the right point in the
+	// backup run instead (a manual run ignores the disable flag).
+	PruneJob string `yaml:"prune_job"`
+
+	// Datastore is the PBS datastore to garbage-collect.
+	Datastore string `yaml:"datastore"`
+
+	// TaskTimeout is the maximum time to wait for a prune or GC task to finish.
+	// The task itself keeps running on PBS when the wait gives up.
+	TaskTimeout time.Duration `yaml:"task_timeout"`
 }
 
 // ProxmoxConfig holds Proxmox API connection settings
@@ -77,8 +105,12 @@ type ProxmoxConfig struct {
 // ComputeConfig defines backup behavior settings for VMs and LXCs
 type ComputeConfig struct {
 	MaxBackupAge time.Duration `yaml:"max_backup_age"`
-	Mode         string        `yaml:"mode"`     // backup mode: snapshot, suspend, stop
-	Compress     string        `yaml:"compress"` // compression: "0", "1", "gzip", "lzo", "zstd"
+	// MaxStoppedBackupAge is how often to back up a guest that stays stopped. Keep
+	// it well within the reach of the Proxmox task logs, which show whether the
+	// guest was started in the meantime.
+	MaxStoppedBackupAge time.Duration `yaml:"max_stopped_backup_age"`
+	Mode                string        `yaml:"mode"`     // backup mode: snapshot, suspend, stop
+	Compress            string        `yaml:"compress"` // compression: "0", "1", "gzip", "lzo", "zstd"
 }
 
 // FilesConfig defines a single SSH backup job for file-based backups
@@ -126,6 +158,14 @@ func (c *Config) Validate() error {
 	}
 	if c.PBS.ShutdownTimeout <= 0 {
 		return fmt.Errorf("PBS shutdown timeout must be positive")
+	}
+	if c.PBS.PruneJob != "" || c.PBS.Datastore != "" {
+		if c.PBS.Token == "" {
+			return fmt.Errorf("PBS token is required when prune_job or datastore is set")
+		}
+	}
+	if c.PBS.TaskTimeout <= 0 {
+		return fmt.Errorf("PBS task timeout must be positive")
 	}
 
 	// Proxmox validation
@@ -175,6 +215,9 @@ func (c *Config) Validate() error {
 	if c.Compute.MaxBackupAge < 0 {
 		return fmt.Errorf("compute max_backup_age cannot be negative")
 	}
+	if c.Compute.MaxStoppedBackupAge < 0 {
+		return fmt.Errorf("compute max_stopped_backup_age cannot be negative")
+	}
 
 	// Validate compute mode if specified
 	if c.Compute.Mode != "" {
@@ -220,6 +263,9 @@ func (c *Config) SetDefaults() {
 	if c.PBS.ShutdownTimeout == 0 {
 		c.PBS.ShutdownTimeout = defaultShutdownTimeout
 	}
+	if c.PBS.TaskTimeout == 0 {
+		c.PBS.TaskTimeout = defaultPBSTaskTimeout
+	}
 	if c.Proxmox.BackupTimeout == 0 {
 		c.Proxmox.BackupTimeout = defaultBackupJobTimeout
 	}
@@ -231,6 +277,9 @@ func (c *Config) SetDefaults() {
 	}
 	if c.Compute.MaxBackupAge == 0 {
 		c.Compute.MaxBackupAge = defaultMaxAge
+	}
+	if c.Compute.MaxStoppedBackupAge == 0 {
+		c.Compute.MaxStoppedBackupAge = defaultMaxStoppedAge
 	}
 	if c.Compute.Mode == "" {
 		c.Compute.Mode = defaultBackupMode
@@ -283,6 +332,14 @@ func (c *Config) Redacted() Config {
 	return redacted
 }
 
+// SensitiveValues returns the non-empty values of every field tagged sensitive:"true",
+// for use by log redaction. The order is the struct declaration order.
+func (c *Config) SensitiveValues() []string {
+	var values []string
+	collectSensitiveValues(reflect.ValueOf(*c), &values)
+	return values
+}
+
 // redactSensitiveFields recursively walks a struct and redacts fields tagged with sensitive:"true"
 func redactSensitiveFields(v reflect.Value) {
 	if !v.IsValid() || !v.CanSet() {
@@ -310,5 +367,27 @@ func redactSensitiveFields(v reflect.Value) {
 				redactSensitiveFields(field)
 			}
 		}
+	}
+}
+
+// collectSensitiveValues recursively walks a struct and appends the non-empty string
+// values of fields tagged with sensitive:"true" to out.
+func collectSensitiveValues(v reflect.Value, out *[]string) {
+	if !v.IsValid() || v.Kind() != reflect.Struct {
+		return
+	}
+
+	t := v.Type()
+	for i := 0; i < v.NumField(); i++ {
+		field := v.Field(i)
+		fieldType := t.Field(i)
+
+		if fieldType.Tag.Get("sensitive") == "true" {
+			if field.Kind() == reflect.String && field.String() != "" {
+				*out = append(*out, field.String())
+			}
+			continue
+		}
+		collectSensitiveValues(field, out)
 	}
 }

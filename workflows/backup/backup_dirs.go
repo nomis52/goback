@@ -18,6 +18,7 @@ import (
 	"github.com/nomis52/goback/clients/sshclient"
 	"github.com/nomis52/goback/config"
 	"github.com/nomis52/goback/metrics"
+	"github.com/nomis52/goback/workflows/poweron"
 )
 
 var (
@@ -78,13 +79,13 @@ func (ll *lineLogger) Close() error {
 }
 
 // BackupDirs manages the execution of directory backups on proxmox servers.
-// Runs after the PBS server is powered on
+// Runs after PowerOnPBS so PBS is guaranteed to be available before the backup starts.
 type BackupDirs struct {
 	// Dependencies
 	Logger     *slog.Logger
-	PowerOnPBS *PowerOnPBS
 	StatusLine *activity.StatusLine
 	Registry   metrics.Registry
+	_          *poweron.PowerOnPBS // Unnamed dependency: run after PBS is powered on
 
 	// Configuration
 	Files          config.FilesConfig `config:"files"`
@@ -204,8 +205,10 @@ func (a *BackupDirs) backupAllDirs(sshClient *sshclient.SSHClient, sources []str
 	token := a.Files.Token
 	target := a.Files.Target
 
-	// Build the command with all sources in a single backup command
-	cmd := buildBackupCommand(token, target, sources)
+	// Build the command with all sources in a single backup command. The token is
+	// deliberately absent from the command line: it is delivered on stdin instead,
+	// so it never appears in logs, state files, or the remote host's process list.
+	cmd := buildBackupCommand(target, sources)
 
 	a.Logger.Debug("Running consolidated backup command", "command", cmd, "source_count", len(sources))
 
@@ -215,7 +218,11 @@ func (a *BackupDirs) backupAllDirs(sshClient *sshclient.SSHClient, sources []str
 	defer stdoutLogger.Close()
 	defer stderrLogger.Close()
 
-	err := sshClient.RunWithWriter(cmd, stdoutLogger, stderrLogger)
+	err := sshClient.Run(cmd,
+		sshclient.WithStdin(strings.NewReader(token+"\n")),
+		sshclient.WithStdout(stdoutLogger),
+		sshclient.WithStderr(stderrLogger),
+	)
 
 	labels := prometheus.Labels{"target": target}
 	if err != nil {
@@ -227,9 +234,14 @@ func (a *BackupDirs) backupAllDirs(sshClient *sshclient.SSHClient, sources []str
 	return err
 }
 
-// buildBackupCommand constructs the PBS backup command with all sources
-func buildBackupCommand(token, target string, sources []string) string {
-	cmd := "export PBS_PASSWORD='" + token + "' && proxmox-backup-client backup"
+// buildBackupCommand constructs the PBS backup command with all sources.
+//
+// The PBS token is not part of the returned command. PBS_PASSWORD_FD=0 tells
+// proxmox-backup-client to read the password from its standard input, which the
+// caller must supply (see backupAllDirs). This requires proxmox-backup-client 2.1
+// or later on the remote host.
+func buildBackupCommand(target string, sources []string) string {
+	cmd := "PBS_PASSWORD_FD=0 proxmox-backup-client backup"
 	for _, source := range sources {
 		cmd += " " + source
 	}
@@ -251,7 +263,7 @@ func (a *BackupDirs) waitForPBSHost(ctx context.Context, sshClient *sshclient.SS
 	for attempt := 1; attempt <= pbsConnectivityMaxRetries; attempt++ {
 		// Test connectivity using a simple nc (netcat) command
 		cmd := fmt.Sprintf("nc -z -w5 %s 8007 2>/dev/null", pbsHost)
-		_, _, err := sshClient.Run(cmd)
+		err := sshClient.Run(cmd)
 		if err == nil {
 			a.Logger.Debug("PBS connectivity test successful", "pbs_host", pbsHost, "attempts", attempt)
 			return nil

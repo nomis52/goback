@@ -33,6 +33,7 @@ goback/
 └── workflows/          # Application-specific workflows
     ├── backup/         # Backup workflow and activities
     ├── demo/           # Demo workflow
+    ├── maintenance/    # PBS prune + garbage-collection workflows
     └── poweroff/       # Power-off workflow
 ```
 
@@ -52,6 +53,7 @@ goback/
 | `workflows/` | Contains `Params` struct for workflow construction and dependency injection. |
 | `workflows/backup/` | Backup workflow: PowerOnPBS → BackupDirs → BackupVMs activities. |
 | `workflows/demo/` | Demo workflow for development/testing purposes. |
+| `workflows/maintenance/` | PBS maintenance workflow: (PowerOnPBS → PrunePBS, running a disabled PBS prune job) then (PowerOnPBS → GarbageCollectPBS). |
 | `workflows/poweroff/` | Power-off workflow: PowerOffPBS activity. |
 
 #### Client Packages
@@ -61,7 +63,7 @@ All clients follow the same pattern: main type is `Client`, constructor is `New(
 | Package | Description |
 |---------|-------------|
 | `clients/ipmiclient/` | IPMI controller using `ipmitool` command-line. Power on/off/status operations. |
-| `clients/pbsclient/` | PBS HTTP API client. Implements `Ping()` for availability checks. |
+| `clients/pbsclient/` | PBS HTTP API client. Implements `Ping()` for availability checks, and token-authenticated `RunPruneJob()`, `StartGarbageCollection()`, `TaskStatus()` and `WaitForTask()` for datastore maintenance. |
 | `clients/proxmoxclient/` | Proxmox VE API client. Implements `ListComputeResources()`, `ListBackups()`, `Backup()`. |
 | `clients/sshclient/` | SSH client for file-based backups. Supports multiple commands over single connection. |
 

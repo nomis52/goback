@@ -29,6 +29,12 @@ Binaries are built to the `build/` directory:
 - `goback-server` - HTTP server with web UI and optional scheduling
 - `goback-poweroff` - Utility to manually power off PBS
 
+### Prebuilt server binary
+
+Prebuilt `goback-server` binaries for linux/amd64 are published as
+[releases](https://github.com/nomis52/goback/releases) named `build-<commit>`.
+The Release workflow builds them from `master` when it is started by hand.
+
 ### Systemd service
 
 A systemd service file is provided in `systemd/` for running the server as a service.
@@ -47,6 +53,11 @@ pbs:
   boot_timeout: "5m"
   service_wait_time: "30s"
   shutdown_timeout: "2m"
+  # Optional: PBS prune + garbage collection (see "PBS maintenance" below)
+  token: "goback@pbs!maintenance:your-pbs-token"
+  prune_job: goback-prune         # a prune job configured (and disabled) on PBS
+  datastore: storage              # the datastore to garbage-collect
+  task_timeout: "4h"              # how long to wait for each task
 
 proxmox:
   host: "https://pve.example.com:8006/"
@@ -56,6 +67,10 @@ proxmox:
 
 compute:
   max_backup_age: "24h"  # Skip VMs/LXCs backed up within this period
+  # Back up VMs/LXCs that stay stopped only this often (default 720h = 30 days).
+  # The token needs Sys.Audit on /nodes to see whether they were started in the
+  # meantime; without it they are backed up as often as running ones.
+  max_stopped_backup_age: "720h"
 
 files:
   host: pve.example.com
@@ -80,12 +95,50 @@ logging:
 
 | Section | Description |
 |---------|-------------|
-| `pbs` | PBS server address and IPMI credentials for power management |
+| `pbs` | PBS server address and IPMI credentials for power management, plus the optional API token, prune job and datastore for [PBS maintenance](#pbs-maintenance-prune-and-garbage-collection) |
 | `proxmox` | Proxmox VE API connection for triggering VM/LXC backups |
 | `compute` | Settings for VM/LXC backups (skip if recent backup exists) |
 | `files` | SSH-based file backups using `proxmox-backup-client` |
 | `monitoring` | Optional metrics push to VictoriaMetrics/Prometheus |
 | `logging` | Log level, format, and output destination |
+
+### PBS maintenance (prune and garbage collection)
+
+PBS can schedule pruning and garbage collection itself, but on a server that is
+only powered on for the backup run those schedules all fire as missed-job
+catch-ups right after boot, on top of the backup. The `pbs-maintenance` workflow
+(prune, then GC) runs the same jobs through the PBS API at a point you choose
+instead, typically between the backup and power-off:
+
+```yaml
+cron:
+  - workflows:
+      - "combined-backup"
+      - "pbs-maintenance"
+      - "power-off"
+    schedule: "5 12 * * *"
+```
+
+Setup on PBS:
+
+1. Create a prune job on the datastore with the retention you want and **leave it
+   disabled**. The disable flag only stops the PBS scheduler; goback starts the
+   job with the API's manual-run call, which ignores it. Retention stays visible
+   and editable in the PBS UI, and the job's last-run status shows there too.
+2. Create an API token with `Datastore.Modify` on the datastore (needed both to
+   run the prune job and to start GC) and put it in `pbs.token` as
+   `user@realm!tokenname:secret`. Set `pbs.prune_job` and `pbs.datastore`.
+
+The workflow powers PBS on first (a no-op when it is already on), then runs the
+prune job and garbage collection in turn, waiting for each task to finish and
+updating its status line with the elapsed time. GC still runs if the prune fails.
+A task that does not finish within `pbs.task_timeout` (default 4h) fails
+the workflow but keeps running on PBS. Metrics: `prune_last_success`,
+`prune_last_duration_seconds`, `prune_failure` (label `job`) and `gc_last_success`,
+`gc_last_duration_seconds`, `gc_failure` (label `datastore`), under the configured
+prefix. The first prune and GC on a datastore that has never been pruned can take
+hours, so start the workflow by hand from the UI on a day with time to spare
+before adding it to the cron.
 
 ## Usage
 
@@ -117,8 +170,8 @@ listener:
 
 cron:
   - workflows:
-      - full-backup
-      - poweroff
+      - combined-backup
+      - power-off
     schedule: "5 4 * * *"  # Daily at 4:05am
 
 state_dir: "./state"  # location to use for history
@@ -142,6 +195,11 @@ The dashboard shows:
 - Next scheduled run time
 - History of completed runs
 
+**Pause 24h** stops any workflow from starting, scheduled or manual, for 24 hours.
+A run already in progress carries on. Scheduled runs that fall inside the pause are
+skipped, not caught up. **Resume** ends the pause early. The pause is only held in
+memory, so restarting the server also clears it.
+
 ### HTTP API
 
 | Endpoint | Method | Description |
@@ -153,6 +211,8 @@ The dashboard shows:
 | `/config` | GET | Current configuration |
 | `/reload` | POST | Reload configuration from disk |
 | `/run` | POST | Trigger a backup run |
+| `/pause` | POST | Pause all workflows for 24 hours |
+| `/resume` | POST | End the pause early |
 
 ### Manual power off
 
@@ -164,7 +224,7 @@ Power off PBS without running a backup:
 
 ## Requirements
 
-- Go 1.23+ (for building)
+- Go 1.27+ (for building)
 - `ipmitool` installed on the system running goback
 - Proxmox VE with API token for backup operations
 - PBS server with IPMI-capable BMC

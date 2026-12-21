@@ -120,6 +120,7 @@
         .status-dot.running { background-color: var(--accent-blue); }
         .status-dot.idle { background-color: var(--accent-green); }
         .status-dot.scheduled { background-color: var(--accent-blue); }
+        .status-dot.paused { background-color: var(--accent-yellow); }
         .status-dot.not-scheduled { background-color: var(--text-secondary); }
 
         @keyframes pulse {
@@ -353,6 +354,27 @@
             overflow-y: auto;
         }
 
+        .log-panel-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 0.5rem;
+        }
+
+        .log-panel-title {
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--text-secondary);
+        }
+
+        .btn-icon {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.25rem 0.6rem;
+            font-size: 0.75rem;
+        }
+
         .log-entry {
             font-family: 'SF Mono', Monaco, Consolas, monospace;
             font-size: 0.8rem;
@@ -545,13 +567,15 @@
                 <div id="nextRunStatus" class="status-value">-</div>
                 <div id="nextRunDetail" class="status-detail">Checking schedule...</div>
                 <div id="nextRunWorkflows" class="status-detail" style="margin-top: 0.5rem; font-weight: 500;"></div>
-                <div id="nextRunAction" style="margin-top: 1rem; display: none;">
-                    <button id="runNowBtn" class="btn btn-primary" onclick="runNextWorkflows()">
+                <div id="pausedDetail" class="status-detail" style="display: none; color: var(--accent-yellow); font-weight: 500;"></div>
+                <div style="margin-top: 1rem; display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                    <button id="runNowBtn" class="btn btn-primary" style="display: none;" onclick="runNextWorkflows()">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <polygon points="5 3 19 12 5 21 5 3"></polygon>
                         </svg>
                         Run Now
                     </button>
+                    <button id="pauseBtn" class="btn btn-secondary" style="display: none;" onclick="togglePause()"></button>
                 </div>
             </div>
         </div>
@@ -677,6 +701,7 @@
         const POLL_INTERVAL_IDLE = 5000;
         const POLL_INTERVAL_RUNNING = 2000;
         let isRunning = false;
+        let isPaused = false;
         let pollInterval = null;
         let expandedRows = new Set(); // Track which rows are expanded
         let currentExecutions = []; // Store current executions for expanding
@@ -944,6 +969,7 @@
                                 <tr id="history-activity-logs-${activityId}" class="log-details" style="display: ${isExpanded ? 'table-row' : 'none'};">
                                     <td colspan="7">
                                         <div id="history-activity-logs-content-${activityId}" class="log-details-content">
+                                            ${renderLogPanelHeader('history', runId, index, exec.logs)}
                                             ${renderLogs(exec.logs)}
                                         </div>
                                     </td>
@@ -982,6 +1008,52 @@
                     <span class="log-message">${log.message}${attrs}</span>
                 </div>`;
             }).join('');
+        }
+
+        function renderLogPanelHeader(source, runId, index, logs) {
+            const hasLogs = logs && logs.length > 0;
+            const args = source === 'current'
+                ? `'current', null, ${index}`
+                : `'history', '${runId}', ${index}`;
+            return `
+                <div class="log-panel-header">
+                    <span class="log-panel-title">Logs</span>
+                    <button class="btn btn-secondary btn-icon" ${hasLogs ? '' : 'disabled'}
+                            title="Download logs as JSON"
+                            onclick="downloadActivityLogs(${args})">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" stroke-width="2">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                            <polyline points="7 10 12 15 17 10"></polyline>
+                            <line x1="12" y1="15" x2="12" y2="3"></line>
+                        </svg>
+                        Download
+                    </button>
+                </div>`;
+        }
+
+        function downloadActivityLogs(source, runId, index) {
+            // Resolve the activity execution from data already in the browser
+            let exec;
+            if (source === 'current') {
+                exec = currentExecutions[index];           // global, refreshed each poll
+            } else {
+                const executions = logsCache.get(runId);   // cached history logs
+                exec = executions && executions[index];
+            }
+            if (!exec) return;
+
+            const logs = exec.logs || [];
+            const json = JSON.stringify(logs, null, 2);
+            const blob = new Blob([json], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${(exec.type || 'activity').replace(/[^a-zA-Z0-9_-]/g, '_')}-logs.json`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
         }
 
         function getStateBadge(state, error) {
@@ -1089,28 +1161,40 @@
                 const nextRunDetail = document.getElementById('nextRunDetail');
 
                 const nextRunWorkflowsDiv = document.getElementById('nextRunWorkflows');
-                const nextRunAction = document.getElementById('nextRunAction');
+                const runNowBtn = document.getElementById('runNowBtn');
+
+                // Update pause state
+                isPaused = Boolean(data.paused_until);
+                const pausedDetail = document.getElementById('pausedDetail');
+                pausedDetail.style.display = isPaused ? 'block' : 'none';
+                pausedDetail.textContent = isPaused ? `Paused until ${formatTime(data.paused_until)}` : '';
+                const pauseBtn = document.getElementById('pauseBtn');
+                pauseBtn.style.display = '';
+                pauseBtn.textContent = isPaused ? 'Resume' : 'Pause 24h';
+                pauseBtn.title = isPaused
+                    ? 'Allow workflows to run again'
+                    : 'Stop all workflows from starting for 24 hours. A run in progress carries on.';
 
                 if (data.next_run.scheduled && data.next_run.next_run) {
-                    nextRunDot.className = 'status-dot scheduled';
+                    nextRunDot.className = 'status-dot ' + (isPaused ? 'paused' : 'scheduled');
                     nextRunStatus.textContent = formatRelativeTime(data.next_run.next_run);
                     nextRunDetail.textContent = formatTime(data.next_run.next_run);
 
                     nextRunWorkflows = data.next_run.workflows || [];
                     if (nextRunWorkflows.length > 0) {
                         nextRunWorkflowsDiv.textContent = `Workflows: ${nextRunWorkflows.join(', ')}`;
-                        nextRunAction.style.display = isRunning ? 'none' : 'block';
+                        runNowBtn.style.display = isRunning || isPaused ? 'none' : '';
                     } else {
                         nextRunWorkflowsDiv.textContent = '';
-                        nextRunAction.style.display = 'none';
+                        runNowBtn.style.display = 'none';
                     }
                 } else {
-                    nextRunDot.className = 'status-dot not-scheduled';
+                    nextRunDot.className = 'status-dot ' + (isPaused ? 'paused' : 'not-scheduled');
                     nextRunStatus.textContent = 'Not scheduled';
                     nextRunDetail.textContent = 'No cron schedule configured';
                     nextRunWorkflowsDiv.textContent = '';
                     nextRunWorkflows = [];
-                    nextRunAction.style.display = 'none';
+                    runNowBtn.style.display = 'none';
                 }
 
                 // Update activity executions
@@ -1160,6 +1244,7 @@
                             <tr id="logs-${index}" class="log-details" style="display: ${isExpanded ? 'table-row' : 'none'};">
                                 <td colspan="7">
                                     <div id="current-activity-logs-${index}" class="log-details-content">
+                                        ${renderLogPanelHeader('current', null, index, exec.logs)}
                                         ${renderLogs(exec.logs)}
                                     </div>
                                 </td>
@@ -1174,11 +1259,11 @@
                     const runningWorkflows = data.active_workflow.status.state === 'running' ? data.active_workflow.status.workflows : [];
                     updateWorkflowsTab(runningWorkflows);
 
-                    // Also disable buttons when any workflow is running
+                    // Also disable buttons when any workflow is running or workflows are paused
                     availableWorkflows.forEach(wf => {
                         const btn = document.getElementById(`run-btn-${wf}`);
                         if (btn) {
-                            btn.disabled = isRunning;
+                            btn.disabled = isRunning || isPaused;
                         }
                     });
                 }
@@ -1386,8 +1471,6 @@
                 if (resp.status === 202) {
                     switchTab('current');
                     await updateAll();
-                } else if (resp.status === 409) {
-                    alert('A workflow is already running. Please wait for it to complete.');
                 } else {
                     const data = await resp.json();
                     alert(`Failed to start workflow: ${data.error || 'Unknown error'}`);
@@ -1399,7 +1482,7 @@
                     availableWorkflows.forEach(wf => {
                         const b = document.getElementById(`run-btn-${wf}`);
                         if (b) {
-                            b.disabled = isRunning;
+                            b.disabled = isRunning || isPaused;
                             if (wf === workflowName) {
                                 b.innerHTML = originalHtml;
                             }
@@ -1427,8 +1510,6 @@
                 if (resp.status === 202) {
                     switchTab('current');
                     await updateAll();
-                } else if (resp.status === 409) {
-                    alert('A workflow is already running.');
                 } else {
                     const data = await resp.json();
                     alert(`Failed to start workflows: ${data.error || 'Unknown error'}`);
@@ -1438,6 +1519,21 @@
             } finally {
                 btn.disabled = false;
                 btn.innerHTML = originalHtml;
+            }
+        }
+
+        async function togglePause() {
+            const btn = document.getElementById('pauseBtn');
+            btn.disabled = true;
+
+            try {
+                const resp = await fetch(isPaused ? '/resume' : '/pause', { method: 'POST' });
+                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                await updateAPIStatus();
+            } catch (err) {
+                alert(`Error changing pause: ${err.message}`);
+            } finally {
+                btn.disabled = false;
             }
         }
 

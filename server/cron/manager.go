@@ -103,15 +103,20 @@ type NextTriggerInfo struct {
 // Returns the earliest scheduled run time and its associated workflows.
 // Returns zero time and nil workflows if there are no triggers.
 func (m *CronTriggerManager) NextTrigger() NextTriggerInfo {
+	return m.NextTriggerAfter(time.Now())
+}
+
+// NextTriggerAfter is like NextTrigger, but returns the first trigger after t.
+func (m *CronTriggerManager) NextTriggerAfter(t time.Time) NextTriggerInfo {
 	if len(m.triggers) == 0 {
 		return NextTriggerInfo{}
 	}
 
-	earliest := m.triggers[0].NextRun()
+	earliest := m.triggers[0].NextRunAfter(t)
 	earliestIdx := 0
 
 	for i := 1; i < len(m.triggers); i++ {
-		next := m.triggers[i].NextRun()
+		next := m.triggers[i].NextRunAfter(t)
 		if next.Before(earliest) {
 			earliest = next
 			earliestIdx = i
