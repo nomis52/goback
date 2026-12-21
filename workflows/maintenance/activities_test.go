@@ -21,6 +21,7 @@ import (
 const (
 	testPruneUPID = "UPID:pbs:00001234:0000ABCD:00000001:6900A1B2:prunejob:goback-prune:root@pam:"
 	testGCUPID    = "UPID:pbs:00001234:0000ABCD:00000002:6900A1B2:garbage_collection:tank:root@pam:"
+	testSyncUPID  = "UPID:pbs:00001234:0000ABCD:00000003:6900A1B2:syncjob:offsite:root@pam:"
 	testTimeout   = time.Minute
 	// testShortTimeout makes the wait give up on its first poll without sleeping
 	// in the test: the task is reported as running and the deadline is already past.
@@ -232,6 +233,119 @@ func TestGarbageCollectPBSExecute(t *testing.T) {
 				assert.NoError(t, err)
 			}
 			assert.Equal(t, "/api2/json/admin/datastore/tank/gc", tt.server.runPath)
+		})
+	}
+}
+
+func TestSyncPBSInit(t *testing.T) {
+	tests := []struct {
+		name     string
+		activity SyncPBS
+		wantErr  string
+	}{
+		{
+			name:     "valid",
+			activity: SyncPBS{Token: "t", SyncJob: "offsite", SyncTimeout: testTimeout},
+		},
+		{
+			name:     "missing sync job",
+			activity: SyncPBS{Token: "t", SyncTimeout: testTimeout},
+			wantErr:  "missing PBS config: sync_job is not set",
+		},
+		{
+			name:     "missing token",
+			activity: SyncPBS{SyncJob: "offsite", SyncTimeout: testTimeout},
+			wantErr:  "missing PBS config: token is not set",
+		},
+		{
+			name:     "non-positive timeout",
+			activity: SyncPBS{Token: "t", SyncJob: "offsite"},
+			wantErr:  "PBS sync_timeout must be positive, got 0s",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.activity.Registry = newTestRegistry(t)
+			err := tt.activity.Init()
+			if tt.wantErr != "" {
+				require.Error(t, err)
+				assert.Equal(t, tt.wantErr, err.Error())
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestSyncPBSExecute(t *testing.T) {
+	tests := []struct {
+		name    string
+		server  *fakePBS
+		timeout time.Duration
+		wantErr string
+	}{
+		{
+			name:    "sync job finishes ok",
+			server:  &fakePBS{runStatus: http.StatusOK, taskExit: "OK"},
+			timeout: testTimeout,
+		},
+		{
+			name:    "sync job finishes with warnings",
+			server:  &fakePBS{runStatus: http.StatusOK, taskExit: "WARNINGS: 1"},
+			timeout: testTimeout,
+		},
+		{
+			name:    "sync job fails",
+			server:  &fakePBS{runStatus: http.StatusOK, taskExit: "sync failed with some errors."},
+			timeout: testTimeout,
+			wantErr: "sync job offsite failed after ",
+		},
+		{
+			name:    "sync job cannot be started",
+			server:  &fakePBS{runStatus: http.StatusForbidden},
+			timeout: testTimeout,
+			wantErr: "failed to start sync job offsite: unexpected status code: 403 (Forbidden)",
+		},
+		{
+			name:    "sync job does not finish in time",
+			server:  &fakePBS{runStatus: http.StatusOK, taskRunning: true},
+			timeout: testShortTimeout,
+			wantErr: "sync job offsite did not finish within 1ns; task " + testSyncUPID + " keeps running on PBS",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.server.upid = testSyncUPID
+			ts := httptest.NewServer(tt.server)
+			defer ts.Close()
+
+			logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+			client, err := pbsclient.New(ts.URL, pbsclient.WithToken("goback@pbs!maint:secret"), pbsclient.WithLogger(logger))
+			require.NoError(t, err)
+
+			a := &SyncPBS{
+				PBSClient:   client,
+				Logger:      logger,
+				StatusLine:  activity.NewStatusLine(workflow.ActivityID{Module: "maintenance", Type: "SyncPBS"}, logger, nil),
+				Registry:    newTestRegistry(t),
+				Token:       "goback@pbs!maint:secret",
+				SyncJob:     "offsite",
+				SyncTimeout: tt.timeout,
+			}
+			require.NoError(t, a.Init())
+
+			err = a.Execute(context.Background())
+
+			if tt.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.wantErr)
+			} else {
+				assert.NoError(t, err)
+			}
+			assert.Equal(t, "/api2/json/admin/sync/offsite/run", tt.server.runPath)
+			assert.Equal(t, "PBSAPIToken=goback@pbs!maint:secret", tt.server.auth)
 		})
 	}
 }

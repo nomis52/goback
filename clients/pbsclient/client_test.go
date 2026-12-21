@@ -325,6 +325,83 @@ func TestStartGarbageCollection(t *testing.T) {
 	}
 }
 
+func TestRunSyncJob(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	tests := []struct {
+		name     string
+		jobID    string
+		handler  http.HandlerFunc
+		wantTask TaskID
+		wantErr  string
+	}{
+		{
+			name:  "success",
+			jobID: "offsite",
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, http.MethodPost, r.Method)
+				assert.Equal(t, "/api2/json/admin/sync/offsite/run", r.URL.Path)
+				w.Write([]byte(`{"data":"UPID:pbs:00001234:0000ABCD:00000001:6900A1B2:syncjob:offsite:root@pam:"}`))
+			},
+			wantTask: "UPID:pbs:00001234:0000ABCD:00000001:6900A1B2:syncjob:offsite:root@pam:",
+		},
+		{
+			name:  "unknown job",
+			jobID: "missing",
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusBadRequest)
+				w.Write([]byte(`{"data":null,"message":"no such sync job 'missing'"}`))
+			},
+			wantErr: `unexpected status code: 400 (Bad Request: {"data":null,"message":"no such sync job 'missing'"})`,
+		},
+		{
+			name:  "permission denied",
+			jobID: "offsite",
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusForbidden)
+			},
+			wantErr: "unexpected status code: 403 (Forbidden)",
+		},
+		{
+			name:  "empty task id",
+			jobID: "offsite",
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				w.Write([]byte(`{"data":null}`))
+			},
+			wantErr: "PBS did not return a task ID",
+		},
+		{
+			name:  "malformed response",
+			jobID: "offsite",
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				w.Write([]byte(`not json`))
+			},
+			wantErr: "failed to unmarshal response: invalid character 'o' in literal null (expecting 'u')",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ts := httptest.NewServer(tt.handler)
+			defer ts.Close()
+
+			client, err := New(ts.URL, WithLogger(logger))
+			require.NoError(t, err)
+
+			task, err := client.RunSyncJob(context.Background(), tt.jobID)
+
+			if tt.wantErr != "" {
+				require.Error(t, err)
+				assert.Equal(t, tt.wantErr, err.Error())
+				assert.Empty(t, task)
+			} else {
+				assert.NoError(t, err)
+				assert.Equal(t, tt.wantTask, task)
+			}
+		})
+	}
+}
+
 func TestTaskStatus(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	const upid = "UPID:pbs:00001234:0000ABCD:00000001:6900A1B2:prunejob:goback-prune:root@pam:"
@@ -469,6 +546,76 @@ func TestWaitForTask(t *testing.T) {
 				require.NoError(t, err)
 				assert.True(t, status.Finished())
 				assert.Equal(t, tt.wantExit, status.ExitStatus)
+			}
+			assert.Equal(t, tt.wantCalls, calls.Load())
+		})
+	}
+}
+
+// TestWaitForTaskStatusFailures checks that failed status requests are retried, and
+// that the wait only gives up when too many fail in a row.
+func TestWaitForTaskStatusFailures(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	const (
+		upid         = "UPID:pbs:00001234:0000ABCD:00000001:6900A1B2:syncjob:offsite:root@pam:"
+		pollInterval = time.Millisecond
+		running      = `{"data":{"status":"running"}}`
+		stopped      = `{"data":{"status":"stopped","exitstatus":"OK"}}`
+	)
+
+	tests := []struct {
+		name      string
+		handler   func(calls int32) string // body for the Nth call (1-based); empty means HTTP 500
+		wantCalls int32
+		wantErr   string
+	}{
+		{
+			name: "failures are retried and the count resets on success",
+			handler: func(calls int32) string {
+				switch {
+				case calls == 30:
+					return running
+				case calls == 60:
+					return stopped
+				default:
+					return ""
+				}
+			},
+			wantCalls: 60,
+		},
+		{
+			name:      "gives up after 30 failures in a row",
+			handler:   func(int32) string { return "" },
+			wantCalls: 30,
+			wantErr:   "unexpected status code: 500 (Internal Server Error)",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var calls atomic.Int32
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body := tt.handler(calls.Add(1))
+				if body == "" {
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				w.Write([]byte(body))
+			}))
+			defer ts.Close()
+
+			client, err := New(ts.URL, WithLogger(logger))
+			require.NoError(t, err)
+
+			status, err := client.WaitForTask(context.Background(), upid, pollInterval)
+
+			if tt.wantErr != "" {
+				require.Error(t, err)
+				assert.Equal(t, tt.wantErr, err.Error())
+				assert.Nil(t, status)
+			} else {
+				require.NoError(t, err)
+				assert.True(t, status.Succeeded())
 			}
 			assert.Equal(t, tt.wantCalls, calls.Load())
 		})

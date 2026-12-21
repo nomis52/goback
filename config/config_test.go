@@ -113,6 +113,7 @@ func TestConfig_SetDefaults(t *testing.T) {
 	assert.Equal(t, testBootTimeout, cfg.PBS.BootTimeout, "BootTimeout default")
 	assert.Equal(t, 2*time.Hour, cfg.Proxmox.BackupTimeout, "BackupTimeout default")
 	assert.Equal(t, 4*time.Hour, cfg.PBS.TaskTimeout, "PBS TaskTimeout default")
+	assert.Equal(t, 3*time.Hour, cfg.PBS.SyncTimeout, "PBS SyncTimeout default")
 	assert.Equal(t, 2*time.Minute, cfg.PBS.ShutdownTimeout, "ShutdownTimeout default")
 	assert.Equal(t, testMaxBackupAge, cfg.Compute.MaxBackupAge, "MaxBackupAge default")
 	assert.Equal(t, 30*24*time.Hour, cfg.Compute.MaxStoppedBackupAge, "MaxStoppedBackupAge default")

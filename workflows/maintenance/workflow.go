@@ -1,5 +1,6 @@
 // Package maintenance provides workflow factories for PBS datastore maintenance:
-// pruning old snapshots and garbage-collecting the chunks they referenced.
+// pruning old snapshots, garbage-collecting the chunks they referenced, and syncing
+// the datastore elsewhere.
 //
 // PBS can schedule both itself, but on a server that is only powered on for the
 // daily backup run every schedule fires as a missed-job catch-up right after boot,
@@ -13,7 +14,8 @@
 // manual run through the API still works.
 //
 // Like the backup workflows, the maintenance workflow powers PBS on first (a
-// no-op when it is already on) and does not power it off.
+// no-op when it is already on) and does not power it off. The sync workflow does
+// neither, so compose it with workflows that do.
 package maintenance
 
 import (
@@ -72,6 +74,22 @@ func NewGCWorkflow(params workflows.Params) (workflow.Workflow, error) {
 	}
 
 	if err := o.AddActivity(&poweron.PowerOnPBS{}, &GarbageCollectPBS{}); err != nil {
+		return nil, fmt.Errorf("failed to add activities: %w", err)
+	}
+
+	return o, nil
+}
+
+// NewSyncWorkflow creates the "offsite-sync" workflow: run the configured PBS sync
+// job and wait for it to finish. It does not power PBS on or off.
+// The workflow executes: SyncPBS.
+func NewSyncWorkflow(params workflows.Params) (workflow.Workflow, error) {
+	o, err := newMaintenanceOrchestrator(params)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := o.AddActivity(&SyncPBS{}); err != nil {
 		return nil, fmt.Errorf("failed to add activities: %w", err)
 	}
 
