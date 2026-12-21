@@ -34,6 +34,7 @@ type APIStatusResponse struct {
 	PBS            PBSStatus              `json:"pbs"`
 	ActiveWorkflow ActiveWorkflowStatus   `json:"active_workflow"`
 	NextRun        NextRunResponse        `json:"next_run"`
+	PausedUntil    *time.Time             `json:"paused_until,omitempty"` // Absent if not paused
 	Server         types.ServerProperties `json:"server"`
 }
 
@@ -42,6 +43,7 @@ type APIStatusProvider interface {
 	IPMIController() *ipmiclient.IPMIController
 	Status() (runner.RunSummary, []runner.ActivityExecution)
 	NextTrigger() *cron.NextTriggerInfo
+	PausedUntil() *time.Time
 	Properties() types.ServerProperties
 }
 
@@ -98,8 +100,9 @@ func (h *APIStatusHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Status:       runSummary,
 			ActivityLogs: activityExecutions,
 		},
-		NextRun: nextRunResp,
-		Server:  h.provider.Properties(),
+		NextRun:     nextRunResp,
+		PausedUntil: h.provider.PausedUntil(),
+		Server:      h.provider.Properties(),
 	}
 
 	writeJSON(w, http.StatusOK, resp)

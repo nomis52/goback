@@ -65,7 +65,12 @@ func (ct *CronTrigger) Start(ctx context.Context) {
 
 // NextRun returns the next scheduled run time from now.
 func (ct *CronTrigger) NextRun() time.Time {
-	return ct.schedule.Next(time.Now())
+	return ct.NextRunAfter(time.Now())
+}
+
+// NextRunAfter returns the first scheduled run time after t.
+func (ct *CronTrigger) NextRunAfter(t time.Time) time.Time {
+	return ct.schedule.Next(t)
 }
 
 // loop is the main scheduling loop that runs in a goroutine.

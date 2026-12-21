@@ -201,3 +201,27 @@ func TestCronTriggerManager_Start(t *testing.T) {
 	// Verify no runs completed (we cancelled before first scheduled run)
 	assert.Equal(t, int32(0), runnable.runCount.Load())
 }
+
+func TestCronTriggerManager_NextTriggerAfter(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	triggers := []serverconfig.CronTrigger{
+		{
+			Workflows: []string{"odd"},
+			Schedule:  "5 12 1-31/2 * *",
+		},
+		{
+			Workflows: []string{"even"},
+			Schedule:  "5 12 2-30/2 * *",
+		},
+	}
+
+	manager, err := NewCronTriggerManager(triggers, &mockRunnable{}, logger)
+	require.NoError(t, err)
+
+	after := time.Date(2026, time.January, 2, 13, 0, 0, 0, time.UTC)
+	want := NextTriggerInfo{
+		Time:      time.Date(2026, time.January, 3, 12, 5, 0, 0, time.UTC),
+		Workflows: []string{"odd"},
+	}
+	assert.Equal(t, want, manager.NextTriggerAfter(after))
+}

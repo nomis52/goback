@@ -5,6 +5,7 @@
 //   - Preventing concurrent runs
 //   - Tracking current run status
 //   - Maintaining history of completed runs
+//   - Pausing, which blocks new runs until a deadline (held in memory only)
 //
 // Each run creates fresh dependencies from the current configuration,
 // ensuring config changes take effect on the next run.
@@ -60,14 +61,19 @@ const defaultMaxHistorySize = 100
 // ErrRunInProgress is returned when attempting to start a run while one is already running.
 var ErrRunInProgress = errors.New("backup run already in progress")
 
+// ErrPaused is returned when attempting to start a run while workflows are paused.
+var ErrPaused = errors.New("workflows are paused")
+
 // Runner manages backup run execution.
 type Runner struct {
 	logger         *slog.Logger
 	configProvider ConfigProvider
 	factories      map[string]WorkflowFactory
 	store          StateStore
+	now            func() time.Time
 
 	mu               sync.Mutex
+	pausedUntil      time.Time // Zero if not paused. Never persisted, so a restart clears it.
 	runStatus        RunSummary
 	workflow         workflow.Workflow       // Current or last run's workflow
 	statusCollection *activity.StatusHandler // Current run's status collection
@@ -103,6 +109,14 @@ func WithMetricsRegistry(registry metrics.Registry) Option {
 	}
 }
 
+// WithClock configures the function the runner uses to get the current time when
+// evaluating pauses. Defaults to time.Now.
+func WithClock(now func() time.Time) Option {
+	return func(r *Runner) {
+		r.now = now
+	}
+}
+
 // New creates a new Runner.
 func New(logger *slog.Logger, provider ConfigProvider, factories map[string]WorkflowFactory, opts ...Option) *Runner {
 	r := &Runner{
@@ -110,6 +124,7 @@ func New(logger *slog.Logger, provider ConfigProvider, factories map[string]Work
 		configProvider: provider,
 		factories:      factories,
 		store:          NewMemoryStore(),
+		now:            time.Now,
 		runStatus:      RunSummary{State: RunStateIdle},
 	}
 
@@ -159,6 +174,7 @@ func New(logger *slog.Logger, provider ConfigProvider, factories map[string]Work
 
 // Run starts a backup run in the background with the specified workflows.
 // Returns ErrRunInProgress if a run is already in progress.
+// Returns an error wrapping ErrPaused if workflows are paused.
 // Returns an error if workflows is empty or contains unknown workflow names.
 func (r *Runner) Run(workflows []string) error {
 	if len(workflows) == 0 {
@@ -177,8 +193,8 @@ func (r *Runner) Run(workflows []string) error {
 		}
 	}
 
-	if !r.tryStart(workflows) {
-		return ErrRunInProgress
+	if err := r.tryStart(workflows); err != nil {
+		return err
 	}
 
 	r.logger.Info("starting backup run", "workflows", workflows)
@@ -189,6 +205,38 @@ func (r *Runner) Run(workflows []string) error {
 	}()
 
 	return nil
+}
+
+// Pause blocks new runs for the given duration and returns the time the pause ends.
+// It replaces any existing pause. A run that is already in progress is not affected.
+func (r *Runner) Pause(d time.Duration) time.Time {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.pausedUntil = r.now().Add(d)
+	r.logger.Info("workflows paused", "until", r.pausedUntil)
+	return r.pausedUntil
+}
+
+// Resume ends the current pause, if any, allowing runs to start again.
+func (r *Runner) Resume() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.pausedUntil = time.Time{}
+	r.logger.Info("workflows resumed")
+}
+
+// PausedUntil returns the time the current pause ends, or nil if workflows are not paused.
+func (r *Runner) PausedUntil() *time.Time {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if !r.isPaused() {
+		return nil
+	}
+	until := r.pausedUntil
+	return &until
 }
 
 // Status returns the current run summary and activity executions.
@@ -273,14 +321,22 @@ func (r *Runner) CurrentStatuses() map[workflow.ActivityID]string {
 	return r.statusCollection.All()
 }
 
+// isPaused returns true if a pause is in effect. The caller must hold r.mu.
+func (r *Runner) isPaused() bool {
+	return r.now().Before(r.pausedUntil)
+}
+
 // tryStart attempts to transition from idle to running.
-// Returns true if successful, false if already running.
-func (r *Runner) tryStart(workflows []string) bool {
+// Returns ErrRunInProgress if already running, or an error wrapping ErrPaused if paused.
+func (r *Runner) tryStart(workflows []string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	if r.runStatus.State == RunStateRunning {
-		return false
+		return ErrRunInProgress
+	}
+	if r.isPaused() {
+		return fmt.Errorf("%w until %s", ErrPaused, r.pausedUntil.Format(time.RFC3339))
 	}
 
 	now := time.Now()
@@ -290,7 +346,7 @@ func (r *Runner) tryStart(workflows []string) bool {
 		StartedAt: &now,
 	}
 	r.runStatus.ID = r.runStatus.CalculateID()
-	return true
+	return nil
 }
 
 // finish transitions from running to idle and records the result.
