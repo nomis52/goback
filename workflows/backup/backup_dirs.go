@@ -208,7 +208,7 @@ func (a *BackupDirs) backupAllDirs(sshClient *sshclient.SSHClient, sources []str
 	// Build the command with all sources in a single backup command. The token is
 	// deliberately absent from the command line: it is delivered on stdin instead,
 	// so it never appears in logs, state files, or the remote host's process list.
-	cmd := buildBackupCommand(target, sources)
+	cmd := buildBackupCommand(target, sources, a.Files.ChangeDetectionMode)
 
 	a.Logger.Debug("Running consolidated backup command", "command", cmd, "source_count", len(sources))
 
@@ -240,12 +240,17 @@ func (a *BackupDirs) backupAllDirs(sshClient *sshclient.SSHClient, sources []str
 // proxmox-backup-client to read the password from its standard input, which the
 // caller must supply (see backupAllDirs). This requires proxmox-backup-client 2.1
 // or later on the remote host.
-func buildBackupCommand(target string, sources []string) string {
+//
+// changeDetectionMode is passed as --change-detection-mode, or left out if empty.
+func buildBackupCommand(target string, sources []string, changeDetectionMode string) string {
 	cmd := "PBS_PASSWORD_FD=0 proxmox-backup-client backup"
 	for _, source := range sources {
 		cmd += " " + source
 	}
 	cmd += " --repository '" + target + "'"
+	if changeDetectionMode != "" {
+		cmd += " --change-detection-mode=" + changeDetectionMode
+	}
 	return cmd
 }
 
