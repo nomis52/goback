@@ -9,8 +9,8 @@
 //	status, err := client.WaitForTask(ctx, task, 10*time.Second)
 //
 // Ping needs no authentication. The maintenance calls (RunPruneJob,
-// StartGarbageCollection, TaskStatus and WaitForTask) need an API token with the
-// matching Datastore privileges on PBS, supplied with WithToken.
+// StartGarbageCollection, RunSyncJob, TaskStatus and WaitForTask) need an API token
+// with the matching privileges on PBS, supplied with WithToken.
 package pbsclient
 
 import (
@@ -36,6 +36,10 @@ const (
 	// taskNode is the node name used in task API paths. PBS is single-node and
 	// accepts "localhost" for the local node regardless of its hostname.
 	taskNode = "localhost"
+
+	// maxStatusFailures is how many task status requests in a row may fail before
+	// WaitForTask gives up. A single failure says nothing about the task itself.
+	maxStatusFailures = 30
 )
 
 // Option is a function that configures a Client
@@ -153,6 +157,16 @@ func (c *Client) StartGarbageCollection(ctx context.Context, datastore string) (
 	return c.startTask(ctx, path)
 }
 
+// RunSyncJob starts a configured PBS sync job (pull or push) by its ID, the same as
+// "Run now" in the PBS UI, and returns the ID of the resulting task.
+// It calls POST /api2/json/admin/sync/{id}/run. A push job needs Datastore.Read and
+// Datastore.Audit on the source datastore, plus Remote.Audit and
+// Remote.DatastoreBackup on the remote datastore.
+func (c *Client) RunSyncJob(ctx context.Context, jobID string) (TaskID, error) {
+	path := fmt.Sprintf("/api2/json/admin/sync/%s/run", url.PathEscape(jobID))
+	return c.startTask(ctx, path)
+}
+
 // TaskStatus retrieves the status of a task by its ID.
 // It calls GET /api2/json/nodes/localhost/tasks/{upid}/status.
 func (c *Client) TaskStatus(ctx context.Context, taskID TaskID) (*TaskStatus, error) {
@@ -185,20 +199,28 @@ func (c *Client) TaskStatus(ctx context.Context, taskID TaskID) (*TaskStatus, er
 
 // WaitForTask polls TaskStatus every pollInterval until the task has finished or
 // ctx is done, and returns the final status. It does not judge the outcome: check
-// the returned status with Succeeded. A status request that fails ends the wait
-// with that error. Cancelling ctx does not stop the task on PBS.
+// the returned status with Succeeded. Failed status requests are retried
+// on the next poll; the wait ends with the last error after maxStatusFailures in a
+// row. Cancelling ctx does not stop the task on PBS.
 func (c *Client) WaitForTask(ctx context.Context, taskID TaskID, pollInterval time.Duration) (*TaskStatus, error) {
+	failures := 0
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("waiting for task %s: %w", taskID, err)
 		}
 
 		status, err := c.TaskStatus(ctx, taskID)
-		if err != nil {
-			return nil, err
-		}
-		if status.Finished() {
+		switch {
+		case err != nil:
+			failures++
+			if ctx.Err() != nil || failures >= maxStatusFailures {
+				return nil, err
+			}
+			c.Logger.Warn("failed to get PBS task status, retrying", "upid", taskID, "failures", failures, "error", err)
+		case status.Finished():
 			return status, nil
+		default:
+			failures = 0
 		}
 
 		select {

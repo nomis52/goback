@@ -21,6 +21,10 @@ const (
 	// never been pruned can take hours on spinning disks.
 	defaultPBSTaskTimeout = 4 * time.Hour
 
+	// defaultPBSSyncTimeout bounds how long the offsite-sync workflow waits for the
+	// PBS sync job.
+	defaultPBSSyncTimeout = 3 * time.Hour
+
 	// Default backup settings
 	defaultMaxAge        = 24 * time.Hour      // 24 hours default
 	defaultMaxStoppedAge = 30 * 24 * time.Hour // 30 days default
@@ -92,6 +96,14 @@ type PBSConfig struct {
 	// TaskTimeout is the maximum time to wait for a prune or GC task to finish.
 	// The task itself keeps running on PBS when the wait gives up.
 	TaskTimeout time.Duration `yaml:"task_timeout"`
+
+	// SyncJob is the ID of the PBS sync job the offsite-sync workflow runs. Leave
+	// the job without a schedule in PBS so only goback starts it.
+	SyncJob string `yaml:"sync_job"`
+
+	// SyncTimeout is the maximum time to wait for the sync job to finish. The task
+	// itself keeps running on PBS when the wait gives up.
+	SyncTimeout time.Duration `yaml:"sync_timeout"`
 }
 
 // ProxmoxConfig holds Proxmox API connection settings
@@ -159,10 +171,13 @@ func (c *Config) Validate() error {
 	if c.PBS.ShutdownTimeout <= 0 {
 		return fmt.Errorf("PBS shutdown timeout must be positive")
 	}
-	if c.PBS.PruneJob != "" || c.PBS.Datastore != "" {
+	if c.PBS.PruneJob != "" || c.PBS.Datastore != "" || c.PBS.SyncJob != "" {
 		if c.PBS.Token == "" {
-			return fmt.Errorf("PBS token is required when prune_job or datastore is set")
+			return fmt.Errorf("PBS token is required when prune_job, datastore or sync_job is set")
 		}
+	}
+	if c.PBS.SyncTimeout < 0 {
+		return fmt.Errorf("PBS sync_timeout must be positive, got %v", c.PBS.SyncTimeout)
 	}
 	if c.PBS.TaskTimeout <= 0 {
 		return fmt.Errorf("PBS task timeout must be positive")
@@ -265,6 +280,9 @@ func (c *Config) SetDefaults() {
 	}
 	if c.PBS.TaskTimeout == 0 {
 		c.PBS.TaskTimeout = defaultPBSTaskTimeout
+	}
+	if c.PBS.SyncTimeout == 0 {
+		c.PBS.SyncTimeout = defaultPBSSyncTimeout
 	}
 	if c.Proxmox.BackupTimeout == 0 {
 		c.Proxmox.BackupTimeout = defaultBackupJobTimeout

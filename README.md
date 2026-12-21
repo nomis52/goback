@@ -58,6 +58,9 @@ pbs:
   prune_job: goback-prune         # a prune job configured (and disabled) on PBS
   datastore: storage              # the datastore to garbage-collect
   task_timeout: "4h"              # how long to wait for each task
+  # Optional: PBS sync job (see "Off-site sync" below); also uses token
+  sync_job: offsite               # a sync job configured on PBS, without a schedule
+  sync_timeout: "3h"              # how long to wait for the sync
 
 proxmox:
   host: "https://pve.example.com:8006/"
@@ -139,6 +142,33 @@ the workflow but keeps running on PBS. Metrics: `prune_last_success`,
 prefix. The first prune and GC on a datastore that has never been pruned can take
 hours, so start the workflow by hand from the UI on a day with time to spare
 before adding it to the cron.
+
+### Off-site sync
+
+The `offsite-sync` workflow runs a sync job that is configured on PBS and waits for
+it to finish. It does **not** power PBS on or off, so put it after a workflow that
+powers PBS on and before `power-off`:
+
+```yaml
+cron:
+  - workflows:
+      - "combined-backup"
+      - "offsite-sync"
+      - "power-off"
+    schedule: "5 12 * * *"
+```
+
+Setup on PBS:
+
+1. Create the sync job without a schedule and set `pbs.sync_job` to its ID.
+2. Give the user and token in `pbs.token` the privileges to run it. For a push job
+   that is `Datastore.Read` and `Datastore.Audit` on the source datastore, and
+   `RemoteSyncPushOperator` on `/remote/{remote}/{remote-store}`.
+
+A sync that does not finish within `pbs.sync_timeout` (default 3h) fails the
+workflow but keeps running on PBS until it finishes or PBS is powered off. Run the
+first, full sync outside goback. Metrics: `sync_last_success`,
+`sync_last_duration_seconds` and `sync_failure` (label `job`).
 
 ## Usage
 

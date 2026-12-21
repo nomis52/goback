@@ -65,6 +65,7 @@ import (
 	"github.com/nomis52/goback/workflows/backup"
 	"github.com/nomis52/goback/workflows/demo"
 	"github.com/nomis52/goback/workflows/maintenance"
+	"github.com/nomis52/goback/workflows/offsite"
 	"github.com/nomis52/goback/workflows/poweroff"
 	"github.com/nomis52/goback/workflows/poweron"
 )
@@ -83,7 +84,8 @@ const (
 // workflow powers PBS on itself (via a PowerOnPBS dependency), so a run only needs to
 // stack the backup with power-off (e.g. combined-backup → power-off) from the cron
 // config or the UI. The PBS maintenance workflow (prune, then GC) slots in between the
-// backup and power-off the same way. Standalone power-on/power-off remain available
+// backup and power-off the same way. The off-site sync also goes before power-off, but
+// does not power PBS on itself. Standalone power-on/power-off remain available
 // for manual use.
 func defaultWorkflowFactories() map[string]runner.WorkflowFactory {
 	return map[string]runner.WorkflowFactory{
@@ -94,6 +96,7 @@ func defaultWorkflowFactories() map[string]runner.WorkflowFactory {
 		"compute-backup":    backup.NewComputeWorkflow,
 		"dir-backup":        backup.NewDirsWorkflow,
 		"pbs-maintenance":   maintenance.NewWorkflow,
+		"offsite-sync":      offsite.NewWorkflow,
 		"demo":              demo.NewWorkflow,
 	}
 }
