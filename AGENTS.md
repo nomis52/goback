@@ -133,7 +133,7 @@ The **runner** (server/runner/) prevents concurrent runs, tracks current status,
 - `workflows/backup/` - Backup workflow and activities (PowerOnPBS, BackupVMs, BackupDirs)
 - `workflows/poweroff/` - Power-off workflow and activity (PowerOffPBS)
 - `workflows/maintenance/` - PBS maintenance workflows and activities (PrunePBS, GarbageCollectPBS)
-- `workflows/offsite/` - Off-site sync workflow and activity (OffsiteBackup)
+- `workflows/offsite/` - Off-site sync and maintenance workflows and activities (OffsiteBackup, PruneOffsite, GarbageCollectOffsite)
 - `workflows/pbstask/` - Starts a PBS task and waits for it; shared by maintenance and offsite
 - `config/` - YAML configuration loading and validation
 - `clients/ipmiclient/` - IPMI controller for power management

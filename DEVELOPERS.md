@@ -54,7 +54,7 @@ goback/
 | `workflows/backup/` | Backup workflow: PowerOnPBS → BackupDirs → BackupVMs activities. |
 | `workflows/demo/` | Demo workflow for development/testing purposes. |
 | `workflows/maintenance/` | PBS maintenance workflow: (PowerOnPBS → PrunePBS, running a disabled PBS prune job) then (PowerOnPBS → GarbageCollectPBS). |
-| `workflows/offsite/` | Off-site sync workflow: OffsiteBackup, running a PBS sync job. Does not power PBS on or off. |
+| `workflows/offsite/` | Off-site sync workflow (OffsiteBackup, running a PBS sync job) and off-site maintenance workflow (PruneOffsite then GarbageCollectOffsite, reusing `maintenance`). Neither powers PBS on or off. |
 | `workflows/pbstask/` | Starts a PBS task and waits for it to finish. Shared by `maintenance` and `offsite`. |
 | `workflows/poweroff/` | Power-off workflow: PowerOffPBS activity. |
 

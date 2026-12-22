@@ -61,6 +61,9 @@ pbs:
   # Optional: PBS sync job (see "Off-site sync" below); also uses token
   sync_job: offsite               # a sync job configured on PBS, without a schedule
   sync_timeout: "3h"              # how long to wait for the sync
+  # Optional: prune + GC of the off-site copy (see "Off-site maintenance" below)
+  offsite_prune_job: offsite-prune  # a prune job configured (and disabled) on PBS
+  offsite_datastore: offsite      # the datastore that holds the off-site copy
 
 proxmox:
   host: "https://pve.example.com:8006/"
@@ -173,6 +176,18 @@ A sync that does not finish within `pbs.sync_timeout` (default 3h) fails the
 workflow but keeps running on PBS until it finishes or PBS is powered off. Run the
 first, full sync outside goback. Metrics: `sync_last_success`,
 `sync_last_duration_seconds` and `sync_failure` (label `job`).
+
+### Off-site maintenance
+
+The `offsite-maintenance` workflow prunes the off-site datastore and then
+garbage-collects it, for an off-site copy that is itself a PBS datastore (such as one
+backed by S3). It works like `pbs-maintenance`, with two differences: it uses
+`pbs.offsite_prune_job` and `pbs.offsite_datastore`, and like `offsite-sync` it does
+**not** power PBS on or off. Put it after `offsite-sync` and before `power-off`.
+
+Create the prune job disabled, and give the user and token in `pbs.token`
+`Datastore.Modify` on the off-site datastore. Both tasks use `pbs.task_timeout` and the
+same metrics as `pbs-maintenance`, told apart by their `job` and `datastore` labels.
 
 ## Usage
 

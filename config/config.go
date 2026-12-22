@@ -104,6 +104,14 @@ type PBSConfig struct {
 	// SyncTimeout is the maximum time to wait for the sync job to finish. The task
 	// itself keeps running on PBS when the wait gives up.
 	SyncTimeout time.Duration `yaml:"sync_timeout"`
+
+	// OffsitePruneJob is the ID of the PBS prune job for the off-site datastore, run by
+	// the offsite-maintenance workflow. Keep it disabled in PBS, like PruneJob.
+	OffsitePruneJob string `yaml:"offsite_prune_job"`
+
+	// OffsiteDatastore is the PBS datastore that holds the off-site copy, which the
+	// offsite-maintenance workflow garbage-collects.
+	OffsiteDatastore string `yaml:"offsite_datastore"`
 }
 
 // ProxmoxConfig holds Proxmox API connection settings
@@ -175,9 +183,10 @@ func (c *Config) Validate() error {
 	if c.PBS.ShutdownTimeout <= 0 {
 		return fmt.Errorf("PBS shutdown timeout must be positive")
 	}
-	if c.PBS.PruneJob != "" || c.PBS.Datastore != "" || c.PBS.SyncJob != "" {
+	if c.PBS.PruneJob != "" || c.PBS.Datastore != "" || c.PBS.SyncJob != "" ||
+		c.PBS.OffsitePruneJob != "" || c.PBS.OffsiteDatastore != "" {
 		if c.PBS.Token == "" {
-			return fmt.Errorf("PBS token is required when prune_job, datastore or sync_job is set")
+			return fmt.Errorf("PBS token is required when prune_job, datastore, sync_job, offsite_prune_job or offsite_datastore is set")
 		}
 	}
 	if c.PBS.SyncTimeout < 0 {
