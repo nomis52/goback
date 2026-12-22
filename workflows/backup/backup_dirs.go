@@ -208,7 +208,7 @@ func (a *BackupDirs) backupAllDirs(sshClient *sshclient.SSHClient, sources []str
 	// Build the command with all sources in a single backup command. The token is
 	// deliberately absent from the command line: it is delivered on stdin instead,
 	// so it never appears in logs, state files, or the remote host's process list.
-	cmd := buildBackupCommand(target, sources, a.Files.ChangeDetectionMode)
+	cmd := buildBackupCommand(target, sources, a.Files.ChangeDetectionMode, a.Files.KeyFile)
 
 	a.Logger.Debug("Running consolidated backup command", "command", cmd, "source_count", len(sources))
 
@@ -242,7 +242,10 @@ func (a *BackupDirs) backupAllDirs(sshClient *sshclient.SSHClient, sources []str
 // or later on the remote host.
 //
 // changeDetectionMode is passed as --change-detection-mode, or left out if empty.
-func buildBackupCommand(target string, sources []string, changeDetectionMode string) string {
+//
+// keyFile is the path of the encryption key on the remote host. If set, the backup
+// is encrypted with it, and fails if the key can't be read.
+func buildBackupCommand(target string, sources []string, changeDetectionMode, keyFile string) string {
 	cmd := "PBS_PASSWORD_FD=0 proxmox-backup-client backup"
 	for _, source := range sources {
 		cmd += " " + source
@@ -250,6 +253,9 @@ func buildBackupCommand(target string, sources []string, changeDetectionMode str
 	cmd += " --repository '" + target + "'"
 	if changeDetectionMode != "" {
 		cmd += " --change-detection-mode=" + changeDetectionMode
+	}
+	if keyFile != "" {
+		cmd += " --keyfile '" + keyFile + "' --crypt-mode=encrypt"
 	}
 	return cmd
 }

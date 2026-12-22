@@ -88,6 +88,10 @@ files:
   # metadata skips reading files whose size, mtime and other metadata are unchanged
   # since the last backup. The first run after a switch still reads everything.
   change_detection_mode: metadata
+  # Optional: encrypt the backups with this key. The path is on `host`, not on the
+  # goback machine; goback never reads the key. Without the key the backups can't be
+  # restored, so keep a copy elsewhere. The first encrypted run uploads everything again.
+  keyfile: /root/.config/proxmox-backup/my-key.json
   sources:
     - name.pxar:/path/to/backup
 

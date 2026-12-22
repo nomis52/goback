@@ -242,6 +242,7 @@ files:
   token: mytoken
   target: backup-client@pbs!token-name@10.6.0.10:tank
   change_detection_mode: metadata
+  keyfile: /root/pbs-key.json
   sources:
     - home.pxar:/p1/home
     - root.pxar:/p1/root
@@ -263,9 +264,18 @@ files:
 	assert.Equal(t, "home.pxar:/p1/home", b.Sources[0], "Files first source")
 	assert.Equal(t, "root.pxar:/p1/root", b.Sources[1], "Files second source")
 	assert.Equal(t, "metadata", b.ChangeDetectionMode, "Files change detection mode")
+	assert.Equal(t, "/root/pbs-key.json", b.KeyFile, "Files key file")
 
 	cfg.Files.ChangeDetectionMode = "mtime"
 	assert.ErrorContains(t, cfg.Validate(), "change_detection_mode")
+	cfg.Files.ChangeDetectionMode = ""
+
+	for _, keyFile := range []string{"pbs-key.json", "/root/it's.json", "/root/key\n.json"} {
+		cfg.Files.KeyFile = keyFile
+		assert.ErrorContains(t, cfg.Validate(), "keyfile", keyFile)
+	}
+	cfg.Files.KeyFile = ""
+	assert.NoError(t, cfg.Validate(), "keyfile is optional")
 }
 
 func TestConfig_SensitiveValues(t *testing.T) {

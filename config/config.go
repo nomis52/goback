@@ -3,7 +3,9 @@ package config
 import (
 	"fmt"
 	"os"
+	"path"
 	"reflect"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -145,6 +147,10 @@ type FilesConfig struct {
 	// --change-detection-mode: "legacy", "data" or "metadata". Empty leaves the
 	// flag out, so the client uses its own default.
 	ChangeDetectionMode string `yaml:"change_detection_mode"`
+	// KeyFile is the path, on Host, of the encryption key for the backups. Goback
+	// only passes the path on and never reads the key. Empty leaves encryption to
+	// the client's own defaults.
+	KeyFile string `yaml:"keyfile"`
 }
 
 // MonitoringConfig holds metrics and monitoring settings
@@ -217,6 +223,10 @@ func (c *Config) Validate() error {
 	case "", "legacy", "data", "metadata":
 	default:
 		return fmt.Errorf("files change_detection_mode must be legacy, data or metadata, got %q", c.Files.ChangeDetectionMode)
+	}
+	// The key is on the remote host, so only the form of the path can be checked.
+	if k := c.Files.KeyFile; k != "" && (!path.IsAbs(k) || strings.ContainsAny(k, "'\n")) {
+		return fmt.Errorf("files keyfile must be an absolute path without quotes or newlines, got %q", k)
 	}
 	if c.Files.Host != "" {
 		if c.Files.User == "" {
