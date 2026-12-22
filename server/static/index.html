@@ -469,6 +469,10 @@
             .hide-mobile {
                 display: none;
             }
+
+            .tabs {
+                flex-wrap: wrap;
+            }
         }
 
         @keyframes spin {
@@ -584,6 +588,7 @@
             <button class="tab active" onclick="switchTab('workflows')">Workflows</button>
             <button class="tab" onclick="switchTab('current')">Current Workflow</button>
             <button class="tab" onclick="switchTab('history')">History</button>
+            <button class="tab" onclick="switchTab('schedule')">Schedule</button>
             <button class="tab" onclick="switchTab('config')">Configuration</button>
         </div>
 
@@ -663,6 +668,29 @@
             </div>
         </div>
 
+        <div id="scheduleTab" class="tab-content">
+            <div class="section">
+                <div class="section-header">
+                    <span class="section-title">Workflow Schedule</span>
+                    <span id="scheduleCount" class="card-title"></span>
+                </div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Workflows</th>
+                            <th>Next Run</th>
+                            <th class="hide-mobile">Cron</th>
+                        </tr>
+                    </thead>
+                    <tbody id="scheduleBody">
+                        <tr>
+                            <td colspan="3" class="empty-state">Loading schedule...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
         <div id="configTab" class="tab-content">
             <div class="section">
                 <div class="section-header">
@@ -692,6 +720,7 @@
                 <a href="/api/status">/api/status</a>
                 <a href="/api/history">/api/history</a>
                 <a href="/api/workflows">/api/workflows</a>
+                <a href="/api/schedule">/api/schedule</a>
                 <a href="/health">/health</a>
             </div>
         </footer>
@@ -796,7 +825,7 @@
 
             // Find the correct tab button to activate
             const tabs = document.querySelectorAll('.tab');
-            const tabNames = ['workflows', 'current', 'history', 'config'];
+            const tabNames = ['workflows', 'current', 'history', 'schedule', 'config'];
             const tabIndex = tabNames.indexOf(tab);
             if (tabIndex >= 0 && tabs[tabIndex]) {
                 tabs[tabIndex].classList.add('active');
@@ -1276,6 +1305,45 @@
             }
         }
 
+        function formatScheduleTime(isoString) {
+            return new Date(isoString).toLocaleString('en-GB', {
+                weekday: 'short',
+                day: 'numeric',
+                month: 'short',
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: false
+            });
+        }
+
+        async function updateSchedule() {
+            const tbody = document.getElementById('scheduleBody');
+            const count = document.getElementById('scheduleCount');
+            try {
+                const data = await fetchJSON('/api/schedule');
+                count.textContent = `${data.length} schedule${data.length !== 1 ? 's' : ''}`;
+
+                if (data.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="3" class="empty-state">No cron schedule configured</td></tr>';
+                    return;
+                }
+
+                tbody.innerHTML = data.map(trigger => `
+                    <tr>
+                        <td><span class="activity-name">${trigger.workflows.join(' → ')}</span></td>
+                        <td>${trigger.next_run
+                            ? `<span class="timestamp">${formatScheduleTime(trigger.next_run)}</span>
+                               <span class="duration timestamp">${formatRelativeTime(trigger.next_run)}</span>`
+                            : 'Never'}</td>
+                        <td class="hide-mobile"><span class="duration timestamp">${trigger.schedule}</span></td>
+                    </tr>
+                `).join('');
+            } catch (err) {
+                count.textContent = '';
+                tbody.innerHTML = '<tr><td colspan="3" class="empty-state">Failed to load schedule</td></tr>';
+            }
+        }
+
         async function updateHistory() {
             try {
                 const data = await fetchJSON('/api/history');
@@ -1539,7 +1607,7 @@
         }
 
         async function updateAll() {
-            await Promise.all([updateAPIStatus(), updateHistory()]);
+            await Promise.all([updateAPIStatus(), updateSchedule(), updateHistory()]);
             updateLastUpdated();
         }
 

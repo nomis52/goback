@@ -242,6 +242,7 @@ The dashboard shows:
 - PBS server power state
 - Current backup status and progress
 - Next scheduled run time
+- Schedule of all cron triggers
 - History of completed runs
 
 **Pause 24h** stops any workflow from starting, scheduled or manual, for 24 hours.
@@ -257,6 +258,7 @@ memory, so restarting the server also clears it.
 | `/health` | GET | Health check |
 | `/api/status` | GET | Current status (PBS state, run status, next run) |
 | `/api/history` | GET | Completed run history |
+| `/api/schedule` | GET | Cron triggers and when each next runs |
 | `/config` | GET | Current configuration |
 | `/reload` | POST | Reload configuration from disk |
 | `/run` | POST | Trigger a backup run |
