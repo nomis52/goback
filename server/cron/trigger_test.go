@@ -69,6 +69,16 @@ func TestNewCronTrigger(t *testing.T) {
 			spec:    "60 2 * * *",
 			wantErr: true,
 		},
+		{
+			name:    "invalid spec - date that never happens",
+			spec:    "0 0 30 2 *",
+			wantErr: true,
+		},
+		{
+			name:    "valid spec - leap day",
+			spec:    "0 0 29 2 *",
+			wantErr: false,
+		},
 	}
 
 	for _, tt := range tests {

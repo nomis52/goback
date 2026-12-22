@@ -9,9 +9,9 @@ import (
 
 // ScheduleEntry is one cron trigger in the response for /api/schedule.
 type ScheduleEntry struct {
-	Workflows []string   `json:"workflows"`
-	Schedule  string     `json:"schedule"`           // Cron spec
-	NextRun   *time.Time `json:"next_run,omitempty"` // Absent if the schedule never fires
+	Workflows []string  `json:"workflows"`
+	Schedule  string    `json:"schedule"` // Cron spec
+	NextRun   time.Time `json:"next_run"`
 }
 
 // ScheduleProvider provides access to the configured cron triggers.
@@ -36,14 +36,11 @@ func (h *ScheduleHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	triggers := h.provider.Schedule()
 	entries := make([]ScheduleEntry, 0, len(triggers))
 	for _, trigger := range triggers {
-		entry := ScheduleEntry{
+		entries = append(entries, ScheduleEntry{
 			Workflows: trigger.Workflows,
 			Schedule:  trigger.Schedule,
-		}
-		if !trigger.NextRun.IsZero() {
-			entry.NextRun = &trigger.NextRun
-		}
-		entries = append(entries, entry)
+			NextRun:   trigger.NextRun,
+		})
 	}
 	writeJSON(w, http.StatusOK, entries)
 }

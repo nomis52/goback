@@ -22,7 +22,7 @@ func TestScheduleHandler(t *testing.T) {
 			want: `[]`,
 		},
 		{
-			name: "one trigger that fires and one that never does",
+			name: "two triggers",
 			triggers: []cron.ScheduledTrigger{
 				{
 					Workflows: []string{"combined-backup", "power-off"},
@@ -31,12 +31,13 @@ func TestScheduleHandler(t *testing.T) {
 				},
 				{
 					Workflows: []string{"demo"},
-					Schedule:  "0 0 30 2 *",
+					Schedule:  "0 0 * * *",
+					NextRun:   time.Date(2026, time.January, 3, 0, 0, 0, 0, time.UTC),
 				},
 			},
 			want: `[
 				{"workflows":["combined-backup","power-off"],"schedule":"5 12 * * *","next_run":"2026-01-02T12:05:00Z"},
-				{"workflows":["demo"],"schedule":"0 0 30 2 *"}
+				{"workflows":["demo"],"schedule":"0 0 * * *","next_run":"2026-01-03T00:00:00Z"}
 			]`,
 		},
 	}
