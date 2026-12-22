@@ -586,9 +586,9 @@
 
         <div class="tabs">
             <button class="tab active" onclick="switchTab('workflows')">Workflows</button>
-            <button class="tab" onclick="switchTab('schedule')">Schedule</button>
             <button class="tab" onclick="switchTab('current')">Current Workflow</button>
             <button class="tab" onclick="switchTab('history')">History</button>
+            <button class="tab" onclick="switchTab('schedule')">Schedule</button>
             <button class="tab" onclick="switchTab('config')">Configuration</button>
         </div>
 
@@ -608,29 +608,6 @@
                     <tbody id="workflowsBody">
                         <tr>
                             <td colspan="2" class="empty-state">Loading workflows...</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-        </div>
-
-        <div id="scheduleTab" class="tab-content">
-            <div class="section">
-                <div class="section-header">
-                    <span class="section-title">Workflow Schedule</span>
-                    <span id="scheduleCount" class="card-title"></span>
-                </div>
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Workflows</th>
-                            <th>Next Run</th>
-                            <th class="hide-mobile">Cron</th>
-                        </tr>
-                    </thead>
-                    <tbody id="scheduleBody">
-                        <tr>
-                            <td colspan="3" class="empty-state">Loading schedule...</td>
                         </tr>
                     </tbody>
                 </table>
@@ -685,6 +662,29 @@
                     <tbody id="historyBody">
                         <tr>
                             <td colspan="7" class="empty-state">Loading history...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div id="scheduleTab" class="tab-content">
+            <div class="section">
+                <div class="section-header">
+                    <span class="section-title">Workflow Schedule</span>
+                    <span id="scheduleCount" class="card-title"></span>
+                </div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Workflows</th>
+                            <th>Next Run</th>
+                            <th class="hide-mobile">Cron</th>
+                        </tr>
+                    </thead>
+                    <tbody id="scheduleBody">
+                        <tr>
+                            <td colspan="3" class="empty-state">Loading schedule...</td>
                         </tr>
                     </tbody>
                 </table>
@@ -825,7 +825,7 @@
 
             // Find the correct tab button to activate
             const tabs = document.querySelectorAll('.tab');
-            const tabNames = ['workflows', 'schedule', 'current', 'history', 'config'];
+            const tabNames = ['workflows', 'current', 'history', 'schedule', 'config'];
             const tabIndex = tabNames.indexOf(tab);
             if (tabIndex >= 0 && tabs[tabIndex]) {
                 tabs[tabIndex].classList.add('active');
