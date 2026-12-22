@@ -10,6 +10,7 @@
 //   - GET /health - Simple health check, returns "ok"
 //   - GET /api/status - Consolidated status endpoint (PBS state, run status, next run, results)
 //   - GET /api/history - Returns history of completed runs
+//   - GET /api/schedule - Returns the cron triggers and when each next runs
 //   - GET /config - Returns current configuration as YAML
 //   - POST /reload - Reloads configuration from disk
 //   - POST /run - Triggers a backup run
@@ -327,17 +328,21 @@ func (s *Server) NextTrigger() *cron.NextTriggerInfo {
 		return nil
 	}
 
-	after := time.Now()
-	if until := s.runner.PausedUntil(); until != nil {
-		after = *until
-	}
-
-	info := s.cronTrigger.NextTriggerAfter(after)
+	info := s.cronTrigger.NextTriggerAfter(s.earliestStart())
 	if info.Time.IsZero() {
 		return nil
 	}
 
 	return &info
+}
+
+// Schedule returns every cron trigger with its next run, soonest first. It is empty if no cron
+// is configured. Like NextTrigger, it leaves out runs that a pause will skip.
+func (s *Server) Schedule() []cron.ScheduledTrigger {
+	if s.cronTrigger == nil {
+		return nil
+	}
+	return s.cronTrigger.ScheduleAfter(s.earliestStart())
 }
 
 // PausedUntil returns the time the current pause ends, or nil if workflows are not paused.
@@ -428,6 +433,15 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 }
 
+// earliestStart returns the time from which scheduled runs can start: the end of the current
+// pause, or now if workflows are not paused.
+func (s *Server) earliestStart() time.Time {
+	if until := s.runner.PausedUntil(); until != nil {
+		return *until
+	}
+	return time.Now()
+}
+
 func (s *Server) registerRoutes(mux *http.ServeMux) {
 	configHandler := handlers.NewConfigHandler(s)
 	reloadHandler := handlers.NewReloadHandler(s.logger, s)
@@ -438,6 +452,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	historyLogsHandler := handlers.NewHistoryLogsHandler(s.runner)
 	apiStatusHandler := handlers.NewAPIStatusHandler(s.logger, s)
 	availableWorkflowsHandler := handlers.NewAvailableWorkflowsHandler(s.runner)
+	scheduleHandler := handlers.NewScheduleHandler(s)
 
 	// API endpoints
 	mux.HandleFunc("GET /health", handlers.HandleHealth)
@@ -445,6 +460,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/history", historyHandler)
 	mux.Handle("GET /api/history/logs", historyLogsHandler)
 	mux.Handle("GET /api/workflows", availableWorkflowsHandler)
+	mux.Handle("GET /api/schedule", scheduleHandler)
 	if s.store != nil {
 		storeReloadHandler := handlers.NewStoreReloadHandler(s.logger, s.store)
 		mux.Handle("POST /api/store_reload", storeReloadHandler)

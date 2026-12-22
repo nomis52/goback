@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/nomis52/goback/server/config"
@@ -127,6 +128,40 @@ func (m *CronTriggerManager) NextTriggerAfter(t time.Time) NextTriggerInfo {
 		Time:      earliest,
 		Workflows: m.workflows[earliestIdx],
 	}
+}
+
+// ScheduledTrigger describes a configured trigger and when it next fires.
+type ScheduledTrigger struct {
+	// Workflows are the workflows to run, in execution order.
+	Workflows []string
+	// Schedule is the cron spec.
+	Schedule string
+	// NextRun is zero if the schedule never fires, e.g. "0 0 30 2 *".
+	NextRun time.Time
+}
+
+// ScheduleAfter returns every trigger with its first run after t, soonest first.
+// Triggers that never fire are last.
+func (m *CronTriggerManager) ScheduleAfter(t time.Time) []ScheduledTrigger {
+	schedule := make([]ScheduledTrigger, 0, len(m.triggers))
+	for i, trigger := range m.triggers {
+		schedule = append(schedule, ScheduledTrigger{
+			Workflows: m.workflows[i],
+			Schedule:  trigger.spec,
+			NextRun:   trigger.NextRunAfter(t),
+		})
+	}
+
+	slices.SortStableFunc(schedule, func(a, b ScheduledTrigger) int {
+		if a.NextRun.IsZero() != b.NextRun.IsZero() {
+			if a.NextRun.IsZero() {
+				return 1
+			}
+			return -1
+		}
+		return a.NextRun.Compare(b.NextRun)
+	})
+	return schedule
 }
 
 // formatWorkflowList formats a workflow list for error messages.

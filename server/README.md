@@ -19,6 +19,7 @@ The dashboard shows:
 - **PBS Server status** - Current power state via IPMI (on/off)
 - **Backup status** - Whether a backup is running or idle, with timing info
 - **Actions** - Buttons to trigger a new backup run and to pause all workflows for 24 hours
+- **Schedule** - Table of cron triggers with their workflows and next run
 - **Run history** - Table of past backup runs with status, timing, and errors
 
 The UI auto-refreshes every 5 seconds.
@@ -31,6 +32,7 @@ The UI auto-refreshes every 5 seconds.
 | `/health` | GET | Simple health check, returns `ok` |
 | `/api/status` | GET | Consolidated status endpoint (PBS state, run status, next run, results) |
 | `/api/history` | GET | Returns history of completed runs |
+| `/api/schedule` | GET | Returns the cron triggers and when each next runs |
 | `/config` | GET | Returns current configuration as YAML |
 | `/reload` | POST | Reloads configuration from disk |
 | `/run` | POST | Triggers a backup run |
@@ -51,7 +53,8 @@ server/
 │   ├── power.go       # Power on/off operations
 │   ├── reload.go      # POST /reload
 │   ├── resume.go      # POST /resume
-│   └── run.go         # POST /run
+│   ├── run.go         # POST /run
+│   └── schedule.go    # GET /api/schedule
 ├── runner/            # Backup run execution
 │   ├── runner.go      # Runner implementation
 │   └── types.go       # RunState, RunStatus

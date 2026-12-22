@@ -225,3 +225,42 @@ func TestCronTriggerManager_NextTriggerAfter(t *testing.T) {
 	}
 	assert.Equal(t, want, manager.NextTriggerAfter(after))
 }
+
+func TestCronTriggerManager_ScheduleAfter(t *testing.T) {
+	triggers := []serverconfig.CronTrigger{
+		{
+			Workflows: []string{"never"},
+			Schedule:  "0 0 30 2 *",
+		},
+		{
+			Workflows: []string{"even"},
+			Schedule:  "5 12 2-30/2 * *",
+		},
+		{
+			Workflows: []string{"odd", "power-off"},
+			Schedule:  "5 12 1-31/2 * *",
+		},
+	}
+
+	manager, err := NewCronTriggerManager(triggers, &mockRunnable{}, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+
+	after := time.Date(2026, time.January, 2, 13, 0, 0, 0, time.UTC)
+	want := []ScheduledTrigger{
+		{
+			Workflows: []string{"odd", "power-off"},
+			Schedule:  "5 12 1-31/2 * *",
+			NextRun:   time.Date(2026, time.January, 3, 12, 5, 0, 0, time.UTC),
+		},
+		{
+			Workflows: []string{"even"},
+			Schedule:  "5 12 2-30/2 * *",
+			NextRun:   time.Date(2026, time.January, 4, 12, 5, 0, 0, time.UTC),
+		},
+		{
+			Workflows: []string{"never"},
+			Schedule:  "0 0 30 2 *",
+		},
+	}
+	assert.Equal(t, want, manager.ScheduleAfter(after))
+}
