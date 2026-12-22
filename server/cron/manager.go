@@ -136,12 +136,10 @@ type ScheduledTrigger struct {
 	Workflows []string
 	// Schedule is the cron spec.
 	Schedule string
-	// NextRun is zero if the schedule never fires, e.g. "0 0 30 2 *".
-	NextRun time.Time
+	NextRun  time.Time
 }
 
 // ScheduleAfter returns every trigger with its first run after t, soonest first.
-// Triggers that never fire are last.
 func (m *CronTriggerManager) ScheduleAfter(t time.Time) []ScheduledTrigger {
 	schedule := make([]ScheduledTrigger, 0, len(m.triggers))
 	for i, trigger := range m.triggers {
@@ -153,12 +151,6 @@ func (m *CronTriggerManager) ScheduleAfter(t time.Time) []ScheduledTrigger {
 	}
 
 	slices.SortStableFunc(schedule, func(a, b ScheduledTrigger) int {
-		if a.NextRun.IsZero() != b.NextRun.IsZero() {
-			if a.NextRun.IsZero() {
-				return 1
-			}
-			return -1
-		}
 		return a.NextRun.Compare(b.NextRun)
 	})
 	return schedule

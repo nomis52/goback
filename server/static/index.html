@@ -1331,10 +1331,10 @@
                 tbody.innerHTML = data.map(trigger => `
                     <tr>
                         <td><span class="activity-name">${trigger.workflows.join(' → ')}</span></td>
-                        <td>${trigger.next_run
-                            ? `<span class="timestamp">${formatScheduleTime(trigger.next_run)}</span>
-                               <span class="duration timestamp">${formatRelativeTime(trigger.next_run)}</span>`
-                            : 'Never'}</td>
+                        <td>
+                            <span class="timestamp">${formatScheduleTime(trigger.next_run)}</span>
+                            <span class="duration timestamp">${formatRelativeTime(trigger.next_run)}</span>
+                        </td>
                         <td class="hide-mobile"><span class="duration timestamp">${trigger.schedule}</span></td>
                     </tr>
                 `).join('');

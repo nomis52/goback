@@ -21,6 +21,7 @@ package cron
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -41,12 +42,18 @@ type CronTrigger struct {
 // NewCronTrigger creates a new CronTrigger with the given cron specification and callback.
 // The spec follows standard cron format (5 fields: minute, hour, day, month, weekday).
 // The callback is executed each time the trigger fires.
-// Returns ErrInvalidCronSpec if the specification cannot be parsed.
+// Returns ErrInvalidCronSpec if the specification cannot be parsed, or if it never fires
+// (e.g. "0 0 30 2 *", 30 February).
 func NewCronTrigger(spec string, callback func() error, logger *slog.Logger) (*CronTrigger, error) {
 	parser := cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
 	schedule, err := parser.Parse(spec)
 	if err != nil {
 		return nil, errors.Join(ErrInvalidCronSpec, err)
+	}
+	// Next returns the zero time if nothing matches in the next five years. The loop would
+	// take that as a run that is already due, and fire continuously.
+	if schedule.Next(time.Now()).IsZero() {
+		return nil, fmt.Errorf("%w: %q never fires", ErrInvalidCronSpec, spec)
 	}
 
 	return &CronTrigger{
