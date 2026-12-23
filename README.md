@@ -145,8 +145,8 @@ Setup on PBS:
 
 The workflow powers PBS on first (a no-op when it is already on), then runs the
 prune job and garbage collection in turn, waiting for each task to finish and
-updating its status line with the elapsed time. For GC it also shows the progress from
-the PBS task log, e.g. `phase 1/2, marked 91% (133 of 146 index files)`. GC still runs
+updating its status line with the elapsed time. For GC it shows the progress from the
+PBS task log instead, e.g. `phase 1/2, marked 91% (133 of 146)`. GC still runs
 if the prune fails.
 A task that does not finish within `pbs.task_timeout` (default 4h) fails
 the workflow but keeps running on PBS. Metrics: `prune_last_success`,

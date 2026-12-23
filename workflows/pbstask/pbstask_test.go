@@ -34,7 +34,7 @@ func TestGCProgress(t *testing.T) {
 		wantOK bool
 	}{
 		{text: "Start GC phase1 (mark used chunks)", want: "phase 1/2, marking", wantOK: true},
-		{text: "marked 91% (133 of 146 index files)", want: "phase 1/2, marked 91% (133 of 146 index files)", wantOK: true},
+		{text: "marked 91% (133 of 146 index files)", want: "phase 1/2, marked 91% (133 of 146)", wantOK: true},
 		{text: "Start GC phase2 (sweep unused chunks)", want: "phase 2/2, sweeping", wantOK: true},
 		{text: "Start GC phase2 (sweep unused chunk markers)", want: "phase 2/2, sweeping", wantOK: true},
 		{text: "processed 85% (402374 chunks)", want: "phase 2/2, processed 85% (402374 chunks)", wantOK: true},
@@ -72,7 +72,7 @@ func TestProgressUpdate(t *testing.T) {
 			name: "follows both phases",
 			steps: []step{
 				{append: []string{"starting garbage collection on store tank"}, want: ""},
-				{after: 30 * time.Second, append: []string{"Start GC phase1 (mark used chunks)", "marked 1% (1 of 100 index files)", "marked 2% (2 of 100 index files)"}, want: "phase 1/2, marked 2% (2 of 100 index files)"},
+				{after: 30 * time.Second, append: []string{"Start GC phase1 (mark used chunks)", "marked 1% (1 of 100 index files)", "marked 2% (2 of 100 index files)"}, want: "phase 1/2, marked 2% (2 of 100)"},
 				{after: 60 * time.Second, append: []string{"marked 100% (100 of 100 index files)", "Start GC phase2 (sweep unused chunks)"}, want: "phase 2/2, sweeping"},
 				{after: 90 * time.Second, append: []string{"processed 1% (10 chunks)", "Removed chunks: 1"}, want: "phase 2/2, processed 1% (10 chunks)"},
 			},
@@ -80,19 +80,19 @@ func TestProgressUpdate(t *testing.T) {
 		{
 			name: "points out stalled progress until it moves again",
 			steps: []step{
-				{append: []string{"marked 91% (133 of 146 index files)"}, want: "phase 1/2, marked 91% (133 of 146 index files)"},
-				{after: time.Minute, want: "phase 1/2, marked 91% (133 of 146 index files)"},
-				{after: 15 * time.Minute, want: "phase 1/2, marked 91% (133 of 146 index files), unchanged for 15m0s"},
-				{after: 16 * time.Minute, append: []string{"marked 92% (135 of 146 index files)"}, want: "phase 1/2, marked 92% (135 of 146 index files)"},
+				{append: []string{"marked 91% (133 of 146 index files)"}, want: "phase 1/2, marked 91% (133 of 146)"},
+				{after: time.Minute, want: "phase 1/2, marked 91% (133 of 146)"},
+				{after: 15 * time.Minute, want: "phase 1/2, marked 91% (133 of 146), unchanged for 15m0s"},
+				{after: 16 * time.Minute, append: []string{"marked 92% (135 of 146 index files)"}, want: "phase 1/2, marked 92% (135 of 146)"},
 			},
 		},
 		{
 			name: "keeps the last progress while the log can't be read",
 			steps: []step{
 				{failing: true, want: ""},
-				{append: []string{"marked 5% (5 of 100 index files)"}, want: "phase 1/2, marked 5% (5 of 100 index files)"},
-				{after: 30 * time.Second, failing: true, want: "phase 1/2, marked 5% (5 of 100 index files)"},
-				{after: 60 * time.Second, append: []string{"marked 6% (6 of 100 index files)"}, want: "phase 1/2, marked 6% (6 of 100 index files)"},
+				{append: []string{"marked 5% (5 of 100 index files)"}, want: "phase 1/2, marked 5% (5 of 100)"},
+				{after: 30 * time.Second, failing: true, want: "phase 1/2, marked 5% (5 of 100)"},
+				{after: 60 * time.Second, append: []string{"marked 6% (6 of 100 index files)"}, want: "phase 1/2, marked 6% (6 of 100)"},
 			},
 		},
 	}
@@ -120,7 +120,7 @@ func TestRunShowsProgress(t *testing.T) {
 		{
 			name: "with progress",
 			opts: []Option{WithProgress(GCProgress)},
-			want: "GC running for 0s: phase 1/2, marked 91% (133 of 146 index files)",
+			want: "phase 1/2, marked 91% (133 of 146)",
 		},
 		{
 			name:    "unreadable log falls back to the elapsed time",

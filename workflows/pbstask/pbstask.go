@@ -18,7 +18,7 @@ const (
 	taskPollInterval = 10 * time.Second
 
 	// defaultUpdateInterval is how often the status line is refreshed with the
-	// elapsed time and progress while a task runs, so a multi-hour GC doesn't look
+	// elapsed time or progress while a task runs, so a multi-hour GC doesn't look
 	// stuck.
 	defaultUpdateInterval = 30 * time.Second
 )
@@ -31,8 +31,9 @@ type options struct {
 	updateInterval time.Duration
 }
 
-// WithProgress shows the task's progress in the status line, by following its log and
-// picking out the lines parse recognises. Without it only the elapsed time is shown.
+// WithProgress shows the task's progress in the status line instead of the elapsed
+// time, by following its log and picking out the lines parse recognises. The elapsed
+// time is still shown until the task reports any progress.
 func WithProgress(parse ParseProgress) Option {
 	return func(o *options) {
 		o.parseProgress = parse
@@ -85,8 +86,9 @@ func Run(
 		progress = NewProgress(client, logger, taskID, o.parseProgress)
 	}
 
-	// Keep the status line showing how long the task has been running and how far it
-	// is. Cancelling updateCtx also aborts a log request that is still in flight.
+	// Keep the status line showing how far the task is or, when that isn't known, how
+	// long it has been running. Cancelling updateCtx also aborts a log request that is
+	// still in flight.
 	updateCtx, stopUpdates := context.WithCancel(waitCtx)
 	defer stopUpdates()
 	updatesDone := make(chan struct{})
@@ -102,7 +104,7 @@ func Run(
 				status := fmt.Sprintf("%s running for %s", label, time.Since(began).Round(time.Second))
 				if progress != nil {
 					if current := progress.Update(updateCtx, time.Now()); current != "" {
-						status += ": " + current
+						status = current
 					}
 				}
 				if updateCtx.Err() != nil {

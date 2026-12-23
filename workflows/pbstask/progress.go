@@ -46,7 +46,7 @@ func GCProgress(text string) (string, bool) {
 		return "", false
 	}
 	if match[1] == "marked" {
-		return "phase 1/2, " + text, true
+		return "phase 1/2, " + strings.Replace(text, " index files)", ")", 1), true
 	}
 	return "phase 2/2, " + text, true
 }
