@@ -17,7 +17,7 @@ const (
 	logLinesPerFetch = 1000
 
 	// stallThreshold is how long the progress may stay the same before the status
-	// says so. GC reports in whole percents, so short gaps are normal.
+	// says so. Tasks report progress in steps, so short gaps are normal.
 	stallThreshold = 2 * time.Minute
 )
 
@@ -25,6 +25,11 @@ const (
 // "marked 91% (133 of 146 index files)", "processed 85% (402374 chunks)" and, on S3
 // datastores, "processed 140099 total chunks".
 var gcProgressLine = regexp.MustCompile(`^(marked|processed) \d+(%| total chunks)`)
+
+// syncProgressLine matches the line a sync job logs when it is done with a backup
+// group, e.g. "[ct/104]: group sync done: percentage done: 16.67% (4/24 groups)". A job
+// with a single group counts its snapshots instead.
+var syncProgressLine = regexp.MustCompile(`: percentage done: (\d+)\.\d+% \((\d+)/(\d+) (groups|snapshots)`)
 
 // ParseProgress extracts a short progress description from the text of a task log
 // line, without its timestamp. It returns false for lines that don't report progress.
@@ -49,6 +54,21 @@ func GCProgress(text string) (string, bool) {
 		return "phase 1/2, " + strings.Replace(text, " index files)", ")", 1), true
 	}
 	return "phase 2/2, " + text, true
+}
+
+// SyncProgress is the ParseProgress for sync jobs. A group with nothing new to send is
+// logged as "0.00% (0/24 groups)" however far the job is, so lines that count nothing
+// as done are ignored; the next line that does count includes the skipped groups.
+func SyncProgress(text string) (string, bool) {
+	match := syncProgressLine.FindStringSubmatch(text)
+	if match == nil {
+		return "", false
+	}
+	percent, done, total, unit := match[1], match[2], match[3], match[4]
+	if done == "0" {
+		return "", false
+	}
+	return fmt.Sprintf("synced %s%% (%s of %s %s)", percent, done, total, unit), true
 }
 
 // Progress follows the log of a running PBS task and describes how far the task is.

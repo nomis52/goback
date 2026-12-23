@@ -53,6 +53,31 @@ func TestGCProgress(t *testing.T) {
 	}
 }
 
+func TestSyncProgress(t *testing.T) {
+	tests := []struct {
+		text   string
+		want   string
+		wantOK bool
+	}{
+		{text: "[ct/105]: group sync done: percentage done: 4.17% (1/24 groups)", want: "synced 4% (1 of 24 groups)", wantOK: true},
+		{text: "[host/pve2]: group sync done: percentage done: 83.33% (20/24 groups)", want: "synced 83% (20 of 24 groups)", wantOK: true},
+		{text: "[vm/102]: group sync done: percentage done: 100.00% (24/24 groups)", want: "synced 100% (24 of 24 groups)", wantOK: true},
+		{text: "[host/pve2]: group sync done: percentage done: 100.00% (1/1 snapshots)", want: "synced 100% (1 of 1 snapshots)", wantOK: true},
+		{text: "[ct/110]: group sync done: percentage done: 0.00% (0/24 groups)"},
+		{text: "[ct/105]: snapshot 1/1 within ct/105 is done, 0/24 groups done"},
+		{text: "Found 24 groups to sync (out of 25 total)"},
+		{text: "TASK OK"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.text, func(t *testing.T) {
+			got, ok := SyncProgress(tt.text)
+			assert.Equal(t, tt.wantOK, ok)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestProgressUpdate(t *testing.T) {
 	began := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 

@@ -178,6 +178,9 @@ Setup on PBS:
    that is `Datastore.Read` and `Datastore.Audit` on the source datastore, and
    `RemoteSyncPushOperator` on `/remote/{remote}/{remote-store}`.
 
+While it runs, the status line shows how many backup groups are done, e.g.
+`synced 83% (20 of 24 groups)`, or the elapsed time until the first one is.
+
 A sync that does not finish within `pbs.sync_timeout` (default 3h) fails the
 workflow but keeps running on PBS until it finishes or PBS is powered off. Run the
 first, full sync outside goback. Metrics: `sync_last_success`,

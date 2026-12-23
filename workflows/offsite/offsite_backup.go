@@ -96,7 +96,8 @@ func (a *OffsiteBackup) Execute(ctx context.Context) error {
 		status, elapsed, err := pbstask.Run(ctx, a.PBSClient, a.StatusLine, a.Logger, label, a.SyncTimeout,
 			func(ctx context.Context) (pbsclient.TaskID, error) {
 				return a.PBSClient.RunSyncJob(ctx, a.SyncJob)
-			})
+			},
+			pbstask.WithProgress(pbstask.SyncProgress))
 		if err != nil {
 			a.failureCounter.With(labels).Inc()
 			return err
