@@ -94,7 +94,8 @@ func (a *GarbageCollectPBS) Execute(ctx context.Context) error {
 		status, elapsed, err := pbstask.Run(ctx, a.PBSClient, a.StatusLine, a.Logger, label, a.TaskTimeout,
 			func(ctx context.Context) (pbsclient.TaskID, error) {
 				return a.PBSClient.StartGarbageCollection(ctx, a.Datastore)
-			})
+			},
+			pbstask.WithProgress(pbstask.GCProgress))
 		if err != nil {
 			a.failureCounter.With(labels).Inc()
 			return err

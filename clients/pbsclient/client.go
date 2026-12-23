@@ -9,8 +9,8 @@
 //	status, err := client.WaitForTask(ctx, task, 10*time.Second)
 //
 // Ping needs no authentication. The maintenance calls (RunPruneJob,
-// StartGarbageCollection, RunSyncJob, TaskStatus and WaitForTask) need an API token
-// with the matching privileges on PBS, supplied with WithToken.
+// StartGarbageCollection, RunSyncJob, TaskStatus, TaskLog and WaitForTask) need an API
+// token with the matching privileges on PBS, supplied with WithToken.
 package pbsclient
 
 import (
@@ -21,6 +21,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -195,6 +196,41 @@ func (c *Client) TaskStatus(ctx context.Context, taskID TaskID) (*TaskStatus, er
 	}
 
 	return &response.Data, nil
+}
+
+// TaskLog reads up to limit lines of a task's log, starting at line number start. It
+// works while the task is still running, which makes it the way to follow a task's
+// progress: TaskStatus only tells whether it is running.
+// It calls GET /api2/json/nodes/localhost/tasks/{upid}/log.
+func (c *Client) TaskLog(ctx context.Context, taskID TaskID, start, limit int) ([]TaskLogLine, error) {
+	query := url.Values{}
+	query.Set("start", strconv.Itoa(start))
+	query.Set("limit", strconv.Itoa(limit))
+	path := fmt.Sprintf("/api2/json/nodes/%s/tasks/%s/log?%s", taskNode, url.PathEscape(string(taskID)), query.Encode())
+
+	resp, err := c.doRequest(ctx, http.MethodGet, path)
+	if err != nil {
+		return nil, fmt.Errorf("failed to execute task log request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, statusError(resp)
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read response body: %w", err)
+	}
+
+	var response struct {
+		Data []TaskLogLine `json:"data"`
+	}
+	if err := json.Unmarshal(body, &response); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal response: %w", err)
+	}
+
+	return response.Data, nil
 }
 
 // WaitForTask polls TaskStatus every pollInterval until the task has finished or

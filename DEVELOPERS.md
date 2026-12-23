@@ -55,7 +55,7 @@ goback/
 | `workflows/demo/` | Demo workflow for development/testing purposes. |
 | `workflows/maintenance/` | PBS maintenance workflow: (PowerOnPBS → PrunePBS, running a disabled PBS prune job) then (PowerOnPBS → GarbageCollectPBS). |
 | `workflows/offsite/` | Off-site sync workflow (OffsiteBackup, running a PBS sync job) and off-site maintenance workflow (PruneOffsite then GarbageCollectOffsite, reusing `maintenance`). Neither powers PBS on or off. |
-| `workflows/pbstask/` | Starts a PBS task and waits for it to finish. Shared by `maintenance` and `offsite`. |
+| `workflows/pbstask/` | Starts a PBS task and waits for it to finish, optionally showing progress from its log. Shared by `maintenance` and `offsite`. |
 | `workflows/poweroff/` | Power-off workflow: PowerOffPBS activity. |
 
 #### Client Packages
@@ -65,7 +65,7 @@ All clients follow the same pattern: main type is `Client`, constructor is `New(
 | Package | Description |
 |---------|-------------|
 | `clients/ipmiclient/` | IPMI controller using `ipmitool` command-line. Power on/off/status operations. |
-| `clients/pbsclient/` | PBS HTTP API client. Implements `Ping()` for availability checks, and token-authenticated `RunPruneJob()`, `StartGarbageCollection()`, `RunSyncJob()`, `TaskStatus()` and `WaitForTask()` for datastore maintenance. |
+| `clients/pbsclient/` | PBS HTTP API client. Implements `Ping()` for availability checks, and token-authenticated `RunPruneJob()`, `StartGarbageCollection()`, `RunSyncJob()`, `TaskStatus()`, `TaskLog()` and `WaitForTask()` for datastore maintenance. |
 | `clients/proxmoxclient/` | Proxmox VE API client. Implements `ListComputeResources()`, `ListBackups()`, `Backup()`. |
 | `clients/sshclient/` | SSH client for file-based backups. Supports multiple commands over single connection. |
 
