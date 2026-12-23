@@ -9,8 +9,8 @@
 //	status, err := client.WaitForTask(ctx, task, 10*time.Second)
 //
 // Ping needs no authentication. The maintenance calls (RunPruneJob,
-// StartGarbageCollection, RunSyncJob, TaskStatus, TaskLog and WaitForTask) need an API
-// token with the matching privileges on PBS, supplied with WithToken.
+// StartGarbageCollection, RunSyncJob, RunVerifyJob, TaskStatus, TaskLog and WaitForTask)
+// need an API token with the matching privileges on PBS, supplied with WithToken.
 package pbsclient
 
 import (
@@ -165,6 +165,16 @@ func (c *Client) StartGarbageCollection(ctx context.Context, datastore string) (
 // Remote.DatastoreBackup on the remote datastore.
 func (c *Client) RunSyncJob(ctx context.Context, jobID string) (TaskID, error) {
 	path := fmt.Sprintf("/api2/json/admin/sync/%s/run", url.PathEscape(jobID))
+	return c.startTask(ctx, path)
+}
+
+// RunVerifyJob starts a configured PBS verify job by its ID, the same as "Run now" in
+// the PBS UI, and returns the ID of the resulting task. Which snapshots are checked is
+// up to the job's own settings.
+// It calls POST /api2/json/admin/verify/{id}/run, which needs Datastore.Verify on the
+// job's datastore.
+func (c *Client) RunVerifyJob(ctx context.Context, jobID string) (TaskID, error) {
+	path := fmt.Sprintf("/api2/json/admin/verify/%s/run", url.PathEscape(jobID))
 	return c.startTask(ctx, path)
 }
 

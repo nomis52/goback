@@ -402,6 +402,83 @@ func TestRunSyncJob(t *testing.T) {
 	}
 }
 
+func TestRunVerifyJob(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	tests := []struct {
+		name     string
+		jobID    string
+		handler  http.HandlerFunc
+		wantTask TaskID
+		wantErr  string
+	}{
+		{
+			name:  "success",
+			jobID: "v-1",
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, http.MethodPost, r.Method)
+				assert.Equal(t, "/api2/json/admin/verify/v-1/run", r.URL.Path)
+				w.Write([]byte(`{"data":"UPID:pbs:00001234:0000ABCD:00000001:6900A1B2:verificationjob:tank:root@pam:"}`))
+			},
+			wantTask: "UPID:pbs:00001234:0000ABCD:00000001:6900A1B2:verificationjob:tank:root@pam:",
+		},
+		{
+			name:  "unknown job",
+			jobID: "missing",
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusBadRequest)
+				w.Write([]byte(`{"data":null,"message":"no such verify job 'missing'"}`))
+			},
+			wantErr: `unexpected status code: 400 (Bad Request: {"data":null,"message":"no such verify job 'missing'"})`,
+		},
+		{
+			name:  "permission denied",
+			jobID: "v-1",
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusForbidden)
+			},
+			wantErr: "unexpected status code: 403 (Forbidden)",
+		},
+		{
+			name:  "empty task id",
+			jobID: "v-1",
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				w.Write([]byte(`{"data":null}`))
+			},
+			wantErr: "PBS did not return a task ID",
+		},
+		{
+			name:  "malformed response",
+			jobID: "v-1",
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				w.Write([]byte(`not json`))
+			},
+			wantErr: "failed to unmarshal response: invalid character 'o' in literal null (expecting 'u')",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ts := httptest.NewServer(tt.handler)
+			defer ts.Close()
+
+			client, err := New(ts.URL, WithLogger(logger))
+			require.NoError(t, err)
+
+			task, err := client.RunVerifyJob(context.Background(), tt.jobID)
+
+			if tt.wantErr != "" {
+				require.Error(t, err)
+				assert.Equal(t, tt.wantErr, err.Error())
+				assert.Empty(t, task)
+			} else {
+				assert.NoError(t, err)
+				assert.Equal(t, tt.wantTask, task)
+			}
+		})
+	}
+}
+
 func TestTaskStatus(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	const upid = "UPID:pbs:00001234:0000ABCD:00000001:6900A1B2:prunejob:goback-prune:root@pam:"

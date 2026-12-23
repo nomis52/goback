@@ -1,5 +1,6 @@
 // Package maintenance provides workflow factories for PBS datastore maintenance:
-// pruning old snapshots and garbage-collecting the chunks they referenced.
+// pruning old snapshots, garbage-collecting the chunks they referenced, and verifying
+// that the remaining snapshots are intact.
 //
 // PBS can schedule both itself, but on a server that is only powered on for the
 // daily backup run every schedule fires as a missed-job catch-up right after boot,
@@ -12,8 +13,11 @@
 // the disable flag only stops the PBS scheduler (and the boot-time catch-up); a
 // manual run through the API still works.
 //
-// Like the backup workflows, the maintenance workflow powers PBS on first (a
-// no-op when it is already on) and does not power it off.
+// The verify side is a separate workflow that runs a verify job configured in PBS. It
+// can take hours, so it is meant to run less often than the backup.
+//
+// Like the backup workflows, the maintenance workflows power PBS on first (a
+// no-op when it is already on) and do not power it off.
 package maintenance
 
 import (
@@ -72,6 +76,22 @@ func NewGCWorkflow(params workflows.Params) (workflow.Workflow, error) {
 	}
 
 	if err := o.AddActivity(&poweron.PowerOnPBS{}, &GarbageCollectPBS{}); err != nil {
+		return nil, fmt.Errorf("failed to add activities: %w", err)
+	}
+
+	return o, nil
+}
+
+// NewVerifyWorkflow creates the "pbs-verify" workflow: power on PBS, then run the
+// configured verify job and wait for it to finish.
+// The workflow executes: PowerOnPBS → VerifyPBS.
+func NewVerifyWorkflow(params workflows.Params) (workflow.Workflow, error) {
+	o, err := newMaintenanceOrchestrator(params)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := o.AddActivity(&poweron.PowerOnPBS{}, &VerifyPBS{}); err != nil {
 		return nil, fmt.Errorf("failed to add activities: %w", err)
 	}
 

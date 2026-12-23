@@ -58,6 +58,9 @@ pbs:
   prune_job: goback-prune         # a prune job configured (and disabled) on PBS
   datastore: storage              # the datastore to garbage-collect
   task_timeout: "4h"              # how long to wait for each task
+  # Optional: PBS verify job (see "PBS verify" below); also uses token
+  verify_job: v-1234              # a verify job configured on PBS, without a schedule
+  verify_timeout: "6h"            # how long to wait for the verify
   # Optional: PBS sync job (see "Off-site sync" below); also uses token
   sync_job: offsite               # a sync job configured on PBS, without a schedule
   sync_timeout: "3h"              # how long to wait for the sync
@@ -155,6 +158,44 @@ the workflow but keeps running on PBS. Metrics: `prune_last_success`,
 prefix. The first prune and GC on a datastore that has never been pruned can take
 hours, so start the workflow by hand from the UI on a day with time to spare
 before adding it to the cron.
+
+### PBS verify
+
+The `pbs-verify` workflow runs a verify job that is configured on PBS and waits for it
+to finish. Verifying reads the backups back from disk to check that they are intact, so
+it can take hours. It only has to run now and then, but it needs PBS to stay on until it
+is done: a snapshot whose check is cut off by a power-off still counts as unverified. Put it
+before `power-off` on the days you want it:
+
+```yaml
+cron:
+  - workflows:
+      - "combined-backup"
+      - "power-off"
+    schedule: "5 12 * * 1-6"
+  - workflows:
+      - "combined-backup"
+      - "pbs-verify"
+      - "power-off"
+    schedule: "5 12 * * 0"
+```
+
+Setup on PBS:
+
+1. Create the verify job without a schedule and set `pbs.verify_job` to its ID (e.g.
+   `v-ab12cd34-ef56`). Which snapshots are checked, and after how many days they are
+   checked again, are settings of the job.
+2. Give the user and token in `pbs.token` `Datastore.Verify` on the datastore.
+
+Like `pbs-maintenance`, the workflow powers PBS on first and does not power it off. The
+status line shows the progress, e.g. `verified 92% (23 of 25 groups)`. PBS counts
+snapshots rather than bytes, so it can stay the same for a long time while a large
+snapshot is read.
+
+The workflow fails if any snapshot turns out to be corrupt; the PBS task log says which.
+A verify that does not finish within `pbs.verify_timeout` (default 6h) also fails the
+workflow, but keeps running on PBS until it finishes or PBS is powered off. Metrics:
+`verify_last_success`, `verify_last_duration_seconds` and `verify_failure` (label `job`).
 
 ### Off-site sync
 

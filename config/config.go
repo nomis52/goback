@@ -27,6 +27,11 @@ const (
 	// PBS sync job.
 	defaultPBSSyncTimeout = 3 * time.Hour
 
+	// defaultPBSVerifyTimeout bounds how long the pbs-verify workflow waits for the
+	// PBS verify job. Verifying reads every chunk of the snapshots it checks, which
+	// takes hours for large ones on spinning disks.
+	defaultPBSVerifyTimeout = 6 * time.Hour
+
 	// Default backup settings
 	defaultMaxAge        = 24 * time.Hour      // 24 hours default
 	defaultMaxStoppedAge = 30 * 24 * time.Hour // 30 days default
@@ -84,7 +89,8 @@ type PBSConfig struct {
 	// missing.
 
 	// Token is a PBS API token in "user@realm!tokenname:secret" form. It needs
-	// Datastore.Modify on the datastore (both to run the prune job and to start GC).
+	// Datastore.Modify on the datastore (both to run the prune job and to start GC),
+	// and Datastore.Verify to run the verify job.
 	Token string `yaml:"token" sensitive:"true"`
 
 	// PruneJob is the ID of the PBS prune job to run. Keep the job disabled in PBS
@@ -98,6 +104,14 @@ type PBSConfig struct {
 	// TaskTimeout is the maximum time to wait for a prune or GC task to finish.
 	// The task itself keeps running on PBS when the wait gives up.
 	TaskTimeout time.Duration `yaml:"task_timeout"`
+
+	// VerifyJob is the ID of the PBS verify job the pbs-verify workflow runs. Leave
+	// the job without a schedule in PBS so only goback starts it.
+	VerifyJob string `yaml:"verify_job"`
+
+	// VerifyTimeout is the maximum time to wait for the verify job to finish. The task
+	// itself keeps running on PBS when the wait gives up.
+	VerifyTimeout time.Duration `yaml:"verify_timeout"`
 
 	// SyncJob is the ID of the PBS sync job the offsite-sync workflow runs. Leave
 	// the job without a schedule in PBS so only goback starts it.
@@ -189,11 +203,14 @@ func (c *Config) Validate() error {
 	if c.PBS.ShutdownTimeout <= 0 {
 		return fmt.Errorf("PBS shutdown timeout must be positive")
 	}
-	if c.PBS.PruneJob != "" || c.PBS.Datastore != "" || c.PBS.SyncJob != "" ||
+	if c.PBS.PruneJob != "" || c.PBS.Datastore != "" || c.PBS.VerifyJob != "" || c.PBS.SyncJob != "" ||
 		c.PBS.OffsitePruneJob != "" || c.PBS.OffsiteDatastore != "" {
 		if c.PBS.Token == "" {
-			return fmt.Errorf("PBS token is required when prune_job, datastore, sync_job, offsite_prune_job or offsite_datastore is set")
+			return fmt.Errorf("PBS token is required when prune_job, datastore, verify_job, sync_job, offsite_prune_job or offsite_datastore is set")
 		}
+	}
+	if c.PBS.VerifyTimeout < 0 {
+		return fmt.Errorf("PBS verify_timeout must be positive, got %v", c.PBS.VerifyTimeout)
 	}
 	if c.PBS.SyncTimeout < 0 {
 		return fmt.Errorf("PBS sync_timeout must be positive, got %v", c.PBS.SyncTimeout)
@@ -308,6 +325,9 @@ func (c *Config) SetDefaults() {
 	}
 	if c.PBS.TaskTimeout == 0 {
 		c.PBS.TaskTimeout = defaultPBSTaskTimeout
+	}
+	if c.PBS.VerifyTimeout == 0 {
+		c.PBS.VerifyTimeout = defaultPBSVerifyTimeout
 	}
 	if c.PBS.SyncTimeout == 0 {
 		c.PBS.SyncTimeout = defaultPBSSyncTimeout
