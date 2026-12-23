@@ -145,7 +145,9 @@ Setup on PBS:
 
 The workflow powers PBS on first (a no-op when it is already on), then runs the
 prune job and garbage collection in turn, waiting for each task to finish and
-updating its status line with the elapsed time. GC still runs if the prune fails.
+updating its status line with the elapsed time. For GC it shows the progress from the
+PBS task log instead, e.g. `phase 1/2, marked 91% (133 of 146)`. GC still runs
+if the prune fails.
 A task that does not finish within `pbs.task_timeout` (default 4h) fails
 the workflow but keeps running on PBS. Metrics: `prune_last_success`,
 `prune_last_duration_seconds`, `prune_failure` (label `job`) and `gc_last_success`,
@@ -175,6 +177,9 @@ Setup on PBS:
 2. Give the user and token in `pbs.token` the privileges to run it. For a push job
    that is `Datastore.Read` and `Datastore.Audit` on the source datastore, and
    `RemoteSyncPushOperator` on `/remote/{remote}/{remote-store}`.
+
+While it runs, the status line shows how many backup groups are done, e.g.
+`synced 83% (20 of 24 groups)`, or the elapsed time until the first one is.
 
 A sync that does not finish within `pbs.sync_timeout` (default 3h) fails the
 workflow but keeps running on PBS until it finishes or PBS is powered off. Run the

@@ -1,6 +1,9 @@
 package pbsclient
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 const (
 	// taskStatusStopped is the status PBS reports for a task that has finished.
@@ -46,6 +49,25 @@ func (s *TaskStatus) Succeeded() bool {
 // HasWarnings reports whether the task finished with warnings.
 func (s *TaskStatus) HasWarnings() bool {
 	return strings.HasPrefix(s.ExitStatus, exitStatusWarningsPrefix)
+}
+
+// TaskLogLine is one line of a PBS task's log.
+// See: GET /api2/json/nodes/{node}/tasks/{upid}/log
+type TaskLogLine struct {
+	Number int    `json:"n"` // line number, starting at 1
+	Text   string `json:"t"` // e.g. "2026-01-02T03:04:05+08:00: TASK OK"
+}
+
+// Message returns the line's text without the timestamp PBS puts in front of it.
+func (l TaskLogLine) Message() string {
+	timestamp, message, found := strings.Cut(l.Text, ": ")
+	if !found {
+		return l.Text
+	}
+	if _, err := time.Parse(time.RFC3339, timestamp); err != nil {
+		return l.Text
+	}
+	return message
 }
 
 // taskResponse is the response from an endpoint that starts a task.

@@ -17,10 +17,35 @@ const (
 	// taskPollInterval is how often a running PBS task's status is checked.
 	taskPollInterval = 10 * time.Second
 
-	// statusUpdateInterval is how often the status line is refreshed with the
-	// elapsed time while a task runs, so a multi-hour GC doesn't look stuck.
-	statusUpdateInterval = 30 * time.Second
+	// defaultUpdateInterval is how often the status line is refreshed with the
+	// elapsed time or progress while a task runs, so a multi-hour GC doesn't look
+	// stuck.
+	defaultUpdateInterval = 30 * time.Second
 )
+
+// Option configures Run.
+type Option func(*options)
+
+type options struct {
+	parseProgress  ParseProgress
+	updateInterval time.Duration
+}
+
+// WithProgress shows the task's progress in the status line instead of the elapsed
+// time, by following its log and picking out the lines parse recognises. The elapsed
+// time is still shown until the task reports any progress.
+func WithProgress(parse ParseProgress) Option {
+	return func(o *options) {
+		o.parseProgress = parse
+	}
+}
+
+// WithUpdateInterval sets how often the status line is refreshed while the task runs.
+func WithUpdateInterval(interval time.Duration) Option {
+	return func(o *options) {
+		o.updateInterval = interval
+	}
+}
 
 // Run starts a PBS task with start and waits for it to finish, giving up after
 // timeout. label names the task in status lines, logs and errors (e.g. "prune job
@@ -36,7 +61,13 @@ func Run(
 	label string,
 	timeout time.Duration,
 	start func(context.Context) (pbsclient.TaskID, error),
+	opts ...Option,
 ) (*pbsclient.TaskStatus, time.Duration, error) {
+	o := options{updateInterval: defaultUpdateInterval}
+	for _, opt := range opts {
+		opt(&o)
+	}
+
 	statusLine.Set(fmt.Sprintf("starting %s", label))
 
 	taskID, err := start(ctx)
@@ -50,25 +81,42 @@ func Run(
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	// Keep the status line showing how long the task has been running.
-	stopUpdates := make(chan struct{})
+	var progress *Progress
+	if o.parseProgress != nil {
+		progress = NewProgress(client, logger, taskID, o.parseProgress)
+	}
+
+	// Keep the status line showing how far the task is or, when that isn't known, how
+	// long it has been running. Cancelling updateCtx also aborts a log request that is
+	// still in flight.
+	updateCtx, stopUpdates := context.WithCancel(waitCtx)
+	defer stopUpdates()
 	updatesDone := make(chan struct{})
 	go func() {
 		defer close(updatesDone)
-		ticker := time.NewTicker(statusUpdateInterval)
+		ticker := time.NewTicker(o.updateInterval)
 		defer ticker.Stop()
 		for {
 			select {
-			case <-stopUpdates:
+			case <-updateCtx.Done():
 				return
 			case <-ticker.C:
-				statusLine.Set(fmt.Sprintf("%s running for %s", label, time.Since(began).Round(time.Second)))
+				status := fmt.Sprintf("%s running for %s", label, time.Since(began).Round(time.Second))
+				if progress != nil {
+					if current := progress.Update(updateCtx, time.Now()); current != "" {
+						status = current
+					}
+				}
+				if updateCtx.Err() != nil {
+					return
+				}
+				statusLine.Set(status)
 			}
 		}
 	}()
 
 	status, err := client.WaitForTask(waitCtx, taskID, taskPollInterval)
-	close(stopUpdates)
+	stopUpdates()
 	<-updatesDone
 	elapsed := time.Since(began)
 
