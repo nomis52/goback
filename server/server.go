@@ -84,10 +84,10 @@ const (
 // defaultWorkflowFactories returns the standard workflow factories. Each backup
 // workflow powers PBS on itself (via a PowerOnPBS dependency), so a run only needs to
 // stack the backup with power-off (e.g. combined-backup → power-off) from the cron
-// config or the UI. The PBS maintenance workflow (prune, then GC) slots in between the
-// backup and power-off the same way. The off-site sync and off-site maintenance also
-// go before power-off, but do not power PBS on themselves. Standalone power-on/power-off
-// remain available for manual use.
+// config or the UI. The PBS maintenance workflow (prune, then GC) and the PBS verify
+// workflow slot in between the backup and power-off the same way. The off-site sync and
+// off-site maintenance also go before power-off, but do not power PBS on themselves.
+// Standalone power-on/power-off remain available for manual use.
 func defaultWorkflowFactories() map[string]runner.WorkflowFactory {
 	return map[string]runner.WorkflowFactory{
 		"power-on":            poweron.NewWorkflow,
@@ -97,6 +97,7 @@ func defaultWorkflowFactories() map[string]runner.WorkflowFactory {
 		"compute-backup":      backup.NewComputeWorkflow,
 		"dir-backup":          backup.NewDirsWorkflow,
 		"pbs-maintenance":     maintenance.NewWorkflow,
+		"pbs-verify":          maintenance.NewVerifyWorkflow,
 		"offsite-sync":        offsite.NewWorkflow,
 		"offsite-maintenance": offsite.NewMaintenanceWorkflow,
 		"demo":                demo.NewWorkflow,

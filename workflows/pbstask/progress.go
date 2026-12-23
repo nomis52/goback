@@ -31,6 +31,11 @@ var gcProgressLine = regexp.MustCompile(`^(marked|processed) \d+(%| total chunks
 // with a single group counts its snapshots instead.
 var syncProgressLine = regexp.MustCompile(`: percentage done: (\d+)\.\d+% \((\d+)/(\d+) (groups|snapshots)`)
 
+// verifyProgressLine matches the line a verify job logs after each snapshot, checked or
+// skipped, e.g. "percentage done: 92.00% (23/25 groups)" or, inside a group,
+// "percentage done: 0.09% (0/25 groups, 1/44 snapshots in group #1)".
+var verifyProgressLine = regexp.MustCompile(`^percentage done: (\d+)\.\d+% \((\d+)/(\d+) groups`)
+
 // ParseProgress extracts a short progress description from the text of a task log
 // line, without its timestamp. It returns false for lines that don't report progress.
 type ParseProgress func(string) (string, bool)
@@ -69,6 +74,16 @@ func SyncProgress(text string) (string, bool) {
 		return "", false
 	}
 	return fmt.Sprintf("synced %s%% (%s of %s %s)", percent, done, total, unit), true
+}
+
+// VerifyProgress is the ParseProgress for verify jobs. The percentage counts snapshots,
+// not bytes, so it stands still while a large one is read.
+func VerifyProgress(text string) (string, bool) {
+	match := verifyProgressLine.FindStringSubmatch(text)
+	if match == nil {
+		return "", false
+	}
+	return fmt.Sprintf("verified %s%% (%s of %s groups)", match[1], match[2], match[3]), true
 }
 
 // Progress follows the log of a running PBS task and describes how far the task is.

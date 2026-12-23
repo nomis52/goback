@@ -33,8 +33,9 @@ func activitySet(wf workflow.Workflow) map[string]bool {
 }
 
 // TestMaintenanceWorkflows checks that every public factory builds a workflow with
-// exactly the expected activities. Only NewWorkflow ("pbs-maintenance") is registered
-// with the server; the other two are its halves. Each one powers PBS on first (via a
+// exactly the expected activities. NewWorkflow ("pbs-maintenance") and
+// NewVerifyWorkflow ("pbs-verify") are registered with the server; the other two are the
+// halves of pbs-maintenance. Each one powers PBS on first (via a
 // PowerOnPBS dependency); none of them power PBS off.
 func TestMaintenanceWorkflows(t *testing.T) {
 	tests := []struct {
@@ -67,6 +68,14 @@ func TestMaintenanceWorkflows(t *testing.T) {
 				"maintenance.GarbageCollectPBS": true,
 			},
 		},
+		{
+			name:  "pbs-verify powers on, then verifies",
+			build: NewVerifyWorkflow,
+			expected: map[string]bool{
+				"poweron.PowerOnPBS":    true,
+				"maintenance.VerifyPBS": true,
+			},
+		},
 	}
 
 	for _, tc := range tests {
@@ -90,6 +99,7 @@ func TestMaintenanceWorkflowsInvalidPBSHost(t *testing.T) {
 		{name: "prune half", build: NewPruneWorkflow},
 		{name: "GC half", build: NewGCWorkflow},
 		{name: "pbs-maintenance", build: NewWorkflow},
+		{name: "pbs-verify", build: NewVerifyWorkflow},
 	}
 
 	for _, tc := range tests {

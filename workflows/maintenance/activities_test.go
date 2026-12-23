@@ -19,9 +19,10 @@ import (
 )
 
 const (
-	testPruneUPID = "UPID:pbs:00001234:0000ABCD:00000001:6900A1B2:prunejob:goback-prune:root@pam:"
-	testGCUPID    = "UPID:pbs:00001234:0000ABCD:00000002:6900A1B2:garbage_collection:tank:root@pam:"
-	testTimeout   = time.Minute
+	testPruneUPID  = "UPID:pbs:00001234:0000ABCD:00000001:6900A1B2:prunejob:goback-prune:root@pam:"
+	testGCUPID     = "UPID:pbs:00001234:0000ABCD:00000002:6900A1B2:garbage_collection:tank:root@pam:"
+	testVerifyUPID = "UPID:pbs:00001234:0000ABCD:00000004:6900A1B2:verificationjob:tank:root@pam:"
+	testTimeout    = time.Minute
 	// testShortTimeout makes the wait give up on its first poll without sleeping
 	// in the test: the task is reported as running and the deadline is already past.
 	testShortTimeout = time.Nanosecond
@@ -232,6 +233,119 @@ func TestGarbageCollectPBSExecute(t *testing.T) {
 				assert.NoError(t, err)
 			}
 			assert.Equal(t, "/api2/json/admin/datastore/tank/gc", tt.server.runPath)
+		})
+	}
+}
+
+func TestVerifyPBSInit(t *testing.T) {
+	tests := []struct {
+		name     string
+		activity VerifyPBS
+		wantErr  string
+	}{
+		{
+			name:     "valid",
+			activity: VerifyPBS{Token: "t", VerifyJob: "v-1", VerifyTimeout: testTimeout},
+		},
+		{
+			name:     "missing verify job",
+			activity: VerifyPBS{Token: "t", VerifyTimeout: testTimeout},
+			wantErr:  "missing PBS config: verify_job is not set",
+		},
+		{
+			name:     "missing token",
+			activity: VerifyPBS{VerifyJob: "v-1", VerifyTimeout: testTimeout},
+			wantErr:  "missing PBS config: token is not set",
+		},
+		{
+			name:     "non-positive timeout",
+			activity: VerifyPBS{Token: "t", VerifyJob: "v-1"},
+			wantErr:  "PBS verify_timeout must be positive, got 0s",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.activity.Registry = newTestRegistry(t)
+			err := tt.activity.Init()
+			if tt.wantErr != "" {
+				require.Error(t, err)
+				assert.Equal(t, tt.wantErr, err.Error())
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestVerifyPBSExecute(t *testing.T) {
+	tests := []struct {
+		name    string
+		server  *fakePBS
+		timeout time.Duration
+		wantErr string
+	}{
+		{
+			name:    "verify job finishes ok",
+			server:  &fakePBS{runStatus: http.StatusOK, taskExit: "OK"},
+			timeout: testTimeout,
+		},
+		{
+			name:    "verify job finishes with warnings",
+			server:  &fakePBS{runStatus: http.StatusOK, taskExit: "WARNINGS: 1"},
+			timeout: testTimeout,
+		},
+		{
+			name:    "verify job fails",
+			server:  &fakePBS{runStatus: http.StatusOK, taskExit: "verification failed - please check the log for details"},
+			timeout: testTimeout,
+			wantErr: "verify job v-1 failed after ",
+		},
+		{
+			name:    "verify job cannot be started",
+			server:  &fakePBS{runStatus: http.StatusForbidden},
+			timeout: testTimeout,
+			wantErr: "failed to start verify job v-1: unexpected status code: 403 (Forbidden)",
+		},
+		{
+			name:    "verify job does not finish in time",
+			server:  &fakePBS{runStatus: http.StatusOK, taskRunning: true},
+			timeout: testShortTimeout,
+			wantErr: "verify job v-1 did not finish within 1ns; task " + testVerifyUPID + " keeps running on PBS",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.server.upid = testVerifyUPID
+			ts := httptest.NewServer(tt.server)
+			defer ts.Close()
+
+			logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+			client, err := pbsclient.New(ts.URL, pbsclient.WithToken("goback@pbs!maint:secret"), pbsclient.WithLogger(logger))
+			require.NoError(t, err)
+
+			a := &VerifyPBS{
+				PBSClient:     client,
+				Logger:        logger,
+				StatusLine:    activity.NewStatusLine(workflow.ActivityID{Module: "maintenance", Type: "VerifyPBS"}, logger, nil),
+				Registry:      newTestRegistry(t),
+				Token:         "goback@pbs!maint:secret",
+				VerifyJob:     "v-1",
+				VerifyTimeout: tt.timeout,
+			}
+			require.NoError(t, a.Init())
+
+			err = a.Execute(context.Background())
+
+			if tt.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.wantErr)
+			} else {
+				assert.NoError(t, err)
+			}
+			assert.Equal(t, "/api2/json/admin/verify/v-1/run", tt.server.runPath)
+			assert.Equal(t, "PBSAPIToken=goback@pbs!maint:secret", tt.server.auth)
 		})
 	}
 }

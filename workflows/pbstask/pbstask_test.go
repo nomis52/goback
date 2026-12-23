@@ -78,6 +78,30 @@ func TestSyncProgress(t *testing.T) {
 	}
 }
 
+func TestVerifyProgress(t *testing.T) {
+	tests := []struct {
+		text   string
+		want   string
+		wantOK bool
+	}{
+		{text: "percentage done: 0.09% (0/25 groups, 1/44 snapshots in group #1)", want: "verified 0% (0 of 25 groups)", wantOK: true},
+		{text: "percentage done: 92.00% (23/25 groups)", want: "verified 92% (23 of 25 groups)", wantOK: true},
+		{text: "percentage done: 100.00% (25/25 groups)", want: "verified 100% (25 of 25 groups)", wantOK: true},
+		{text: "SKIPPED: verify tank:ct/125/2026-12-18T05:49:00Z (recently verified)"},
+		{text: "verify group tank:host/pve2 (58 snapshots)"},
+		{text: "  verified 269.33/719.15 MiB in 120.53 seconds, speed 2.23/5.97 MiB/s (0 errors)"},
+		{text: "TASK OK"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.text, func(t *testing.T) {
+			got, ok := VerifyProgress(tt.text)
+			assert.Equal(t, tt.wantOK, ok)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestProgressUpdate(t *testing.T) {
 	began := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 

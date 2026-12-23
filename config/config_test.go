@@ -73,6 +73,26 @@ func TestConfig_Validate(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "PBS verify job without token",
+			cfg: Config{
+				PBS:        PBSConfig{Host: "h", IPMI: IPMIConfig{Host: "h", Username: "u", Password: "p"}, BootTimeout: testShutdownTimeout, ShutdownTimeout: testShutdownTimeout, TaskTimeout: testTaskTimeout, VerifyJob: "v-1"},
+				Proxmox:    ProxmoxConfig{Host: "h", Token: "t", Storage: "s", BackupTimeout: testShutdownTimeout},
+				Compute:    ComputeConfig{MaxBackupAge: testMaxBackupAge},
+				Monitoring: MonitoringConfig{VictoriaMetricsURL: "u"},
+			},
+			wantErr: true,
+		},
+		{
+			name: "negative PBS verify timeout",
+			cfg: Config{
+				PBS:        PBSConfig{Host: "h", IPMI: IPMIConfig{Host: "h", Username: "u", Password: "p"}, BootTimeout: testShutdownTimeout, ShutdownTimeout: testShutdownTimeout, TaskTimeout: testTaskTimeout, VerifyTimeout: -time.Hour},
+				Proxmox:    ProxmoxConfig{Host: "h", Token: "t", Storage: "s", BackupTimeout: testShutdownTimeout},
+				Compute:    ComputeConfig{MaxBackupAge: testMaxBackupAge},
+				Monitoring: MonitoringConfig{VictoriaMetricsURL: "u"},
+			},
+			wantErr: true,
+		},
+		{
 			name: "PBS maintenance with token is valid",
 			cfg: Config{
 				PBS:        PBSConfig{Host: "h", IPMI: IPMIConfig{Host: "h", Username: "u", Password: "p"}, BootTimeout: testShutdownTimeout, ShutdownTimeout: testShutdownTimeout, TaskTimeout: testTaskTimeout, Token: "goback@pbs!maint:secret", PruneJob: "goback-prune", Datastore: "tank"},
@@ -114,6 +134,7 @@ func TestConfig_SetDefaults(t *testing.T) {
 	assert.Equal(t, 2*time.Hour, cfg.Proxmox.BackupTimeout, "BackupTimeout default")
 	assert.Equal(t, 4*time.Hour, cfg.PBS.TaskTimeout, "PBS TaskTimeout default")
 	assert.Equal(t, 3*time.Hour, cfg.PBS.SyncTimeout, "PBS SyncTimeout default")
+	assert.Equal(t, 6*time.Hour, cfg.PBS.VerifyTimeout, "PBS VerifyTimeout default")
 	assert.Equal(t, 2*time.Minute, cfg.PBS.ShutdownTimeout, "ShutdownTimeout default")
 	assert.Equal(t, testMaxBackupAge, cfg.Compute.MaxBackupAge, "MaxBackupAge default")
 	assert.Equal(t, 30*24*time.Hour, cfg.Compute.MaxStoppedBackupAge, "MaxStoppedBackupAge default")
