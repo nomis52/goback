@@ -113,7 +113,7 @@ The orchestrator doc.go (orchestrator/doc.go:1) contains comprehensive documenta
 
 ### Two Execution Modes
 
-1. **CLI Mode** (`cmd/cli/main.go`): Creates orchestrator, adds activities (PowerOnPBS → BackupDirs → BackupVMs → PowerOffPBS), executes once, exits
+1. **CLI Mode** (`cmd/cli/main.go`): Runs PowerOnPBS → BackupVMs → BackupDirs → PowerOffPBS once and exits
 2. **Server Mode** (`cmd/server/main.go`): HTTP server with REST API and web UI for triggering runs, viewing status/history, optional cron scheduling
 
 ### Server Architecture
@@ -130,10 +130,11 @@ The **runner** (server/runner/) prevents concurrent runs, tracks current status,
 ### Key Packages
 
 - `orchestrator/` - Dependency-resolved activity execution engine
-- `workflows/backup/` - Backup workflow and activities (PowerOnPBS, BackupVMs, BackupDirs)
+- `workflows/backup/` - Backup activities (BackupVMs, BackupDirs)
 - `workflows/poweroff/` - Power-off workflow and activity (PowerOffPBS)
-- `workflows/maintenance/` - PBS maintenance workflows and activities (PrunePBS, GarbageCollectPBS, VerifyPBS)
-- `workflows/offsite/` - Off-site sync and maintenance workflows and activities (OffsiteBackup, PruneOffsite, GarbageCollectOffsite)
+- `workflows/maintenance/` - PBS maintenance activities (PrunePBS, GarbageCollectPBS, VerifyPBS)
+- `workflows/offsite/` - Off-site sync and maintenance activities (OffsiteBackup, PruneOffsite, GarbageCollectOffsite)
+- `workflows/runs/` - Defines the workflows: the scheduled `daily` and `weekly` runs and one for each part. The steps and their order are set here, the cron config only says when. The only place that adds PowerOnPBS
 - `workflows/pbstask/` - Starts a PBS task and waits for it; shared by maintenance and offsite
 - `config/` - YAML configuration loading and validation
 - `clients/ipmiclient/` - IPMI controller for power management
@@ -197,7 +198,7 @@ The config package (config/config.go:1) provides validation, defaults, and loadi
 2. Implement `Init()` for structural validation (check required fields, validate config)
 3. Implement `Execute(ctx)` for actual work (check runtime state of dependencies)
 4. Dependencies are auto-injected via struct fields (pointer to other activity types)
-5. Add to workflow in the workflow's `NewWorkflow()` factory function via `AddActivity()`
+5. Add it to the runs it belongs to in `workflows/runs/workflow.go`; if it needs PBS, give it a `_ *poweron.PowerOnPBS` field
 6. Use `activity.CaptureError()` helper to wrap Execute logic for error status reporting
 
 ### Adding a New Client Package

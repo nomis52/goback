@@ -1,14 +1,12 @@
 listener:
   addr: ":8080"
 cron:
-  - workflows:
-      - "combined-backup"
-      - "power-off"
-    schedule: "5 4 1-31/2 * *"   # odd days of month
-  - workflows:
-      - "sequential-backup"
-      - "power-off"
-    schedule: "5 4 2-30/2 * *"   # even days of month
+  # What each run does is defined in workflows/runs; this only says when. The weekly run
+  # includes everything the daily one does, so it replaces it on its day.
+  - workflows: ["daily"]
+    schedule: "5 4 * * 0-3,5,6"  # every day except Thursday
+  - workflows: ["weekly"]
+    schedule: "5 4 * * 4"        # Thursday
 state_dir: "./state"
 log_level: "info"
 workflow_config: "./config.yaml"

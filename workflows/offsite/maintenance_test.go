@@ -7,17 +7,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/nomis52/goback/activity"
 	"github.com/nomis52/goback/clients/pbsclient"
-	"github.com/nomis52/goback/config"
 	"github.com/nomis52/goback/workflow"
-	"github.com/nomis52/goback/workflows"
-	"github.com/nomis52/goback/workflows/maintenance"
 )
 
 func TestOffsiteMaintenanceInit(t *testing.T) {
@@ -104,53 +100,4 @@ func TestOffsiteMaintenanceExecute(t *testing.T) {
 			assert.Equal(t, tt.wantPath, server.runPath)
 		})
 	}
-}
-
-func maintenanceParams(host string) workflows.Params {
-	return workflows.Params{
-		Config: &config.Config{PBS: config.PBSConfig{
-			Host: host, IPMI: config.IPMIConfig{Host: "ipmi.test"}, Token: "goback@pbs!maint:secret", TaskTimeout: time.Minute,
-			PruneJob: "local", Datastore: "tank", OffsitePruneJob: "offsite-retention", OffsiteDatastore: "b2",
-		}},
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-	}
-}
-
-// TestNewMaintenanceWorkflow runs the workflow, so it also covers the config injection.
-func TestNewMaintenanceWorkflow(t *testing.T) {
-	server := &fakePBS{runStatus: http.StatusOK, taskExit: "OK", upid: "UPID:pbs:00001234:0000ABCD:00000003:6900A1B2:task:x:root@pam:"}
-	ts := httptest.NewServer(server)
-	defer ts.Close()
-
-	params := maintenanceParams(ts.URL)
-	params.Registry = newTestRegistry(t)
-	wf, err := NewMaintenanceWorkflow(params)
-	require.NoError(t, err)
-	require.NoError(t, wf.Execute(context.Background()))
-
-	var ids []string
-	for id, result := range wf.GetAllResults() {
-		ids = append(ids, id.ShortString())
-		assert.True(t, result.IsSuccess(), id.ShortString())
-	}
-	assert.ElementsMatch(t, []string{"offsite.PruneOffsite", "offsite.GarbageCollectOffsite"}, ids)
-	assert.Equal(t, "/api2/json/admin/datastore/b2/gc", server.runPath, "GC runs last")
-}
-
-func TestNewMaintenanceWorkflowInvalidPBSHost(t *testing.T) {
-	wf, err := NewMaintenanceWorkflow(maintenanceParams("pbs-without-scheme"))
-	require.Error(t, err)
-	assert.Nil(t, wf)
-}
-
-// TestMaintenanceResultsDoNotCollide checks that a run with both maintenance workflows
-// keeps a separate result for each datastore.
-func TestMaintenanceResultsDoNotCollide(t *testing.T) {
-	local, err := maintenance.NewWorkflow(maintenanceParams("https://pbs.test"))
-	require.NoError(t, err)
-	off, err := NewMaintenanceWorkflow(maintenanceParams("https://pbs.test"))
-	require.NoError(t, err)
-
-	combined := workflow.Compose(local, off).GetAllResults()
-	assert.Len(t, combined, len(local.GetAllResults())+len(off.GetAllResults()))
 }

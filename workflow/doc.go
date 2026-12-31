@@ -55,6 +55,16 @@
 //	    _         *BackupServiceActivity  // Unnamed - ordering only
 //	}
 //
+// The activity that a dependency points to must be added to the same orchestrator, and only
+// once; Execute returns an error before running anything if it is missing.
+//
+// # Sequential Execution
+//
+// By default, activities that don't depend on each other run at the same time. With
+// WithSequentialExecution they run one at a time in the order they were added. That order is
+// separate from dependencies: an activity still runs after an earlier one failed, unless it
+// depends on it.
+//
 // # Configuration Injection
 //
 // Use struct tags for configuration injection:
@@ -109,7 +119,8 @@
 //	Skipped:    Activity was prevented from running (dependency failed, context cancelled)
 //	Completed:  Activity's Execute() method was called (check Error for success/failure)
 //
-// The Result.Error field contains ONLY errors returned by the activity's Execute() method.
+// The Result.Error field contains ONLY errors returned by the activity's Execute() method
+// (or, with WithSequentialExecution, by its Init() method).
 // Validation errors, dependency failures, and cancellations are reflected in State only.
 //
 // # Usage Example

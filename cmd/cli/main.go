@@ -10,10 +10,8 @@ import (
 	"github.com/nomis52/goback/config"
 	"github.com/nomis52/goback/logging"
 	"github.com/nomis52/goback/metrics"
-	"github.com/nomis52/goback/workflow"
 	"github.com/nomis52/goback/workflows"
-	"github.com/nomis52/goback/workflows/backup"
-	"github.com/nomis52/goback/workflows/poweroff"
+	"github.com/nomis52/goback/workflows/runs"
 )
 
 type Args struct {
@@ -86,9 +84,7 @@ func run() error {
 		Instance: hostname,
 	})
 
-	// Run a full backup, then power PBS off. combined-backup powers PBS on itself (as
-	// a dependency) and backs up VMs and dirs concurrently; power-off is composed
-	// after it so it runs even if the backup fails, the same way the cron config does.
+	// Back up the guests and directories, then power PBS off even if a backup failed.
 	params := workflows.Params{
 		Config:           &cfg,
 		Logger:           logger,
@@ -97,22 +93,14 @@ func run() error {
 		Registry:         registry,
 	}
 
-	backupWorkflow, err := backup.NewCombinedWorkflow(params)
+	wf, err := runs.NewBackupWorkflow(params)
 	if err != nil {
 		return fmt.Errorf("failed to create backup workflow: %w", err)
 	}
 
-	powerOffWorkflow, err := poweroff.NewWorkflow(params)
-	if err != nil {
-		return fmt.Errorf("failed to create power off workflow: %w", err)
-	}
-
-	// Compose so power-off runs after the backup, even if the backup fails.
-	composedWorkflow := workflow.Compose(backupWorkflow, powerOffWorkflow)
-
 	// Execute the workflow
 	ctx := context.Background()
-	if err := composedWorkflow.Execute(ctx); err != nil {
+	if err := wf.Execute(ctx); err != nil {
 		return fmt.Errorf("workflow execution failed: %w", err)
 	}
 

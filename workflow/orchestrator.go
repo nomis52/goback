@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"reflect"
@@ -33,6 +34,13 @@ type Orchestrator struct {
 	dependencyMap   map[ActivityID][]ActivityID  // activity ID -> list of dependency IDs
 	completionChans map[ActivityID]chan struct{} // activity ID -> completion signal (closed when done)
 	resultMap       map[ActivityID]*Result       // activity ID -> result (protected by mutex)
+	order           []ActivityID                 // activity IDs in the order they were added
+
+	// sequential is set by WithSequentialExecution. previous and initErrors are only
+	// filled in when it is.
+	sequential bool
+	previous   map[ActivityID]ActivityID // activity ID -> the activity added just before it
+	initErrors map[ActivityID]error      // activity ID -> error returned by Init
 
 	// stateObserver, if set, is called whenever an activity transitions to a new
 	// execution state. It enables cross-cutting concerns (metrics, tracing) without
@@ -41,6 +49,9 @@ type Orchestrator struct {
 
 	mu sync.RWMutex
 }
+
+// activityInterface is the reflected type of Activity.
+var activityInterface = reflect.TypeFor[Activity]()
 
 // ActivityStateObserver is notified whenever an activity transitions to a new
 // execution state during Execute(). It receives the activity's latest Result,
@@ -98,6 +109,22 @@ func WithLogger(logger *slog.Logger) OrchestratorOption {
 func WithConfig(config interface{}) OrchestratorOption {
 	return func(o *Orchestrator) {
 		o.config = config
+	}
+}
+
+// WithSequentialExecution makes the orchestrator run its activities one at a time, in the
+// order they were added, and keeps failures local to the activity they happen in:
+//
+//   - An activity starts once the one before it is done, whether or not that succeeded.
+//     Only the activities that depend on a failed one are Skipped.
+//   - An activity whose Init fails doesn't stop the others. When its turn comes it is
+//     Completed with the Init error, without calling its Execute.
+//   - Execute returns the errors of all activities rather than just the first.
+//
+// An activity must be added after the ones it depends on.
+func WithSequentialExecution() OrchestratorOption {
+	return func(o *Orchestrator) {
+		o.sequential = true
 	}
 }
 
@@ -180,6 +207,7 @@ func (o *Orchestrator) AddActivity(activities ...Activity) error {
 
 		// Immediately create result in NotStarted state
 		o.resultMap[id] = &Result{State: NotStarted, Error: nil}
+		o.order = append(o.order, id)
 		o.logger.Debug("activity added with initial result", "activity_id", id.String())
 	}
 
@@ -228,6 +256,12 @@ func (o *Orchestrator) Execute(ctx context.Context) error {
 
 	o.logger.Debug("dependency graph built successfully")
 
+	if o.sequential {
+		if err := o.buildSequence(); err != nil {
+			return fmt.Errorf("dependency analysis failed: %w", err)
+		}
+	}
+
 	// 2. Initialize all activities (using map iteration instead of slice)
 	for id, activity := range o.activityMap {
 		activityLogger := o.logger.With("activity_module", id.Module, "activity_type", id.Type, "activity_id", id.String())
@@ -235,6 +269,10 @@ func (o *Orchestrator) Execute(ctx context.Context) error {
 		activityLogger.Debug("initializing activity")
 		if err := activity.Init(); err != nil {
 			activityLogger.Error("activity initialization failed", "error", err)
+			if o.sequential {
+				o.initErrors[id] = fmt.Errorf("initialization failed: %w", err)
+				continue
+			}
 			// Activities remain in NotStarted state when initialization fails
 			// (initialization failure is a structural issue, not individual activity failures)
 			return fmt.Errorf("activity %s initialization failed: %w", id.String(), err)
@@ -268,18 +306,21 @@ func (o *Orchestrator) Execute(ctx context.Context) error {
 
 	// 6. Collect all errors before returning
 	o.logger.Debug("collecting errors")
-	var errors []error
+	var errs []error
 	for err := range errorChan {
 		if err != nil {
 			o.logger.Error("activity execution error", "error", err)
-			errors = append(errors, err)
+			errs = append(errs, err)
 		}
 	}
 
-	// Return the first error if any occurred
-	if len(errors) > 0 {
-		o.logger.Error("execution completed with errors", "error_count", len(errors))
-		return errors[0]
+	// Return the first error if any occurred, or all of them for a sequential run
+	if len(errs) > 0 {
+		o.logger.Error("execution completed with errors", "error_count", len(errs))
+		if o.sequential {
+			return errors.Join(errs...)
+		}
+		return errs[0]
 	}
 
 	o.logger.Info("execution completed successfully")
@@ -308,6 +349,11 @@ func (o *Orchestrator) runActivity(ctx context.Context, id ActivityID, activity 
 
 	// Activity is now waiting for its dependencies to complete.
 	o.updateState(id, &Result{State: Pending})
+
+	// In a sequential run, wait for the previous activity to finish, successfully or not.
+	if previous, ok := o.previous[id]; ok {
+		<-o.completionChans[previous]
+	}
 
 	// Wait for all dependencies to complete successfully
 	dependencies := o.dependencyMap[id]
@@ -366,8 +412,11 @@ func (o *Orchestrator) runActivity(ctx context.Context, id ActivityID, activity 
 	result := &Result{State: Running, StartTime: time.Now()}
 	o.updateState(id, result)
 
-	// Execute the activity
-	err := activity.Execute(ctx)
+	// Execute the activity, unless it turned out to be misconfigured (sequential runs only)
+	err := o.initErrors[id]
+	if err == nil {
+		err = activity.Execute(ctx)
+	}
 	endTime := time.Now()
 
 	// Create final result (preserve StartTime from when we marked as Running)
@@ -467,6 +516,10 @@ func (o *Orchestrator) buildDependencyGraph() error {
 					} else {
 						o.logger.Debug("unnamed dependency registered for ordering only", "activity_id", id.String(), "dependency", depID.String())
 					}
+				} else if field.Name == "_" && field.Type.Implements(activityInterface) {
+					// Ordering-only dependencies have no value that could be checked for nil
+					// later, so without this the activity would run without its dependency.
+					return fmt.Errorf("activity %s depends on %s, which was not added", id.String(), pointedType.String())
 				} else {
 					// Log when a potential dependency is not found
 					o.logger.Debug("pointer field does not match any activity", "activity_id", id.String(), "field_name", field.Name, "pointed_type", pointedType.String())
@@ -556,6 +609,27 @@ func (o *Orchestrator) injectFields(activity Activity, activityID ActivityID) er
 		// Factories can return nil for optional dependencies
 	}
 
+	return nil
+}
+
+// buildSequence links each activity to the one added before it. It returns an error if an
+// activity was added before one it depends on, as the two would wait for each other.
+func (o *Orchestrator) buildSequence() error {
+	o.previous = make(map[ActivityID]ActivityID, len(o.order))
+	o.initErrors = make(map[ActivityID]error)
+
+	added := make(map[ActivityID]bool, len(o.order))
+	for i, id := range o.order {
+		for _, dep := range o.dependencyMap[id] {
+			if !added[dep] {
+				return fmt.Errorf("activity %s must be added after %s, which it depends on", id.String(), dep.String())
+			}
+		}
+		added[id] = true
+		if i > 0 {
+			o.previous[id] = o.order[i-1]
+		}
+	}
 	return nil
 }
 

@@ -13,6 +13,7 @@ import (
 	"github.com/nomis52/goback/clients/pbsclient"
 	"github.com/nomis52/goback/metrics"
 	"github.com/nomis52/goback/workflows/pbstask"
+	"github.com/nomis52/goback/workflows/poweron"
 )
 
 var (
@@ -37,6 +38,7 @@ type OffsiteBackup struct {
 	Logger     *slog.Logger
 	StatusLine *activity.StatusLine
 	Registry   metrics.Registry
+	_          *poweron.PowerOnPBS // Unnamed dependency: run after PBS is powered on
 
 	// Configuration
 	Token       string        `config:"pbs.token"`
