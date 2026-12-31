@@ -34,7 +34,8 @@ goback/
     ├── backup/         # Backup workflow and activities
     ├── demo/           # Demo workflow
     ├── maintenance/    # PBS prune + garbage-collection and verify workflows
-    └── poweroff/       # Power-off workflow
+    ├── poweroff/       # Power-off workflow
+    └── routine/        # The scheduled daily and weekly runs
 ```
 
 ### Package Descriptions
@@ -56,6 +57,7 @@ goback/
 | `workflows/maintenance/` | PBS maintenance workflow: (PowerOnPBS → PrunePBS, running a disabled PBS prune job) then (PowerOnPBS → GarbageCollectPBS). Also the PBS verify workflow: PowerOnPBS → VerifyPBS, running a PBS verify job. |
 | `workflows/offsite/` | Off-site sync workflow (OffsiteBackup, running a PBS sync job) and off-site maintenance workflow (PruneOffsite then GarbageCollectOffsite, reusing `maintenance`). Neither powers PBS on or off. |
 | `workflows/pbstask/` | Starts a PBS task and waits for it to finish, optionally showing progress from its log. Shared by `maintenance` and `offsite`. |
+| `workflows/routine/` | The scheduled `daily` and `weekly` runs: complete runs from power-on to power-off, composed from the activities of the other packages. |
 | `workflows/poweroff/` | Power-off workflow: PowerOffPBS activity. |
 
 #### Client Packages

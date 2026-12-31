@@ -134,6 +134,7 @@ The **runner** (server/runner/) prevents concurrent runs, tracks current status,
 - `workflows/poweroff/` - Power-off workflow and activity (PowerOffPBS)
 - `workflows/maintenance/` - PBS maintenance workflows and activities (PrunePBS, GarbageCollectPBS, VerifyPBS)
 - `workflows/offsite/` - Off-site sync and maintenance workflows and activities (OffsiteBackup, PruneOffsite, GarbageCollectOffsite)
+- `workflows/routine/` - The two scheduled runs, `daily` and `weekly`; the steps and their order are defined here, the cron config only says when
 - `workflows/pbstask/` - Starts a PBS task and waits for it; shared by maintenance and offsite
 - `config/` - YAML configuration loading and validation
 - `clients/ipmiclient/` - IPMI controller for power management

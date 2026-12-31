@@ -119,22 +119,42 @@ logging:
 | `monitoring` | Optional metrics push to VictoriaMetrics/Prometheus |
 | `logging` | Log level, format, and output destination |
 
+### Daily and weekly runs
+
+Two workflows are complete runs, from powering PBS on to powering it off, and are the
+ones to schedule:
+
+| Workflow | Steps, in order |
+|----------|-----------------|
+| `daily` | power on, back up guests, back up directories, off-site sync, off-site prune, off-site garbage collection, power off |
+| `weekly` | power on, prune, garbage collection, all the backup and off-site steps of `daily`, verify, power off |
+
+The steps are defined in code (`workflows/routine`); the server config only says when each
+run starts. The weekly run includes the daily one, so schedule one or the other on any
+given day:
+
+```yaml
+cron:
+  - workflows: ["daily"]
+    schedule: "5 12 * * 0-3,5,6"
+  - workflows: ["weekly"]
+    schedule: "5 12 * * 4"
+```
+
+A failed step doesn't stop the ones after it, except that nothing but the power-off runs if
+PBS can't be powered on. A step whose settings are missing counts as failed, so both runs
+need the PBS jobs described below to be set up.
+
+The sections below describe the individual parts. Each is also a workflow of its own that
+can be started by hand from the UI.
+
 ### PBS maintenance (prune and garbage collection)
 
 PBS can schedule pruning and garbage collection itself, but on a server that is
 only powered on for the backup run those schedules all fire as missed-job
 catch-ups right after boot, on top of the backup. The `pbs-maintenance` workflow
 (prune, then GC) runs the same jobs through the PBS API at a point you choose
-instead, typically between the backup and power-off:
-
-```yaml
-cron:
-  - workflows:
-      - "combined-backup"
-      - "pbs-maintenance"
-      - "power-off"
-    schedule: "5 12 * * *"
-```
+instead. The `weekly` run does the same before its backups.
 
 Setup on PBS:
 
@@ -157,28 +177,15 @@ the workflow but keeps running on PBS. Metrics: `prune_last_success`,
 `gc_last_duration_seconds`, `gc_failure` (label `datastore`), under the configured
 prefix. The first prune and GC on a datastore that has never been pruned can take
 hours, so start the workflow by hand from the UI on a day with time to spare
-before adding it to the cron.
+before scheduling the `weekly` run.
 
 ### PBS verify
 
 The `pbs-verify` workflow runs a verify job that is configured on PBS and waits for it
 to finish. Verifying reads the backups back from disk to check that they are intact, so
 it can take hours. It only has to run now and then, but it needs PBS to stay on until it
-is done: a snapshot whose check is cut off by a power-off still counts as unverified. Put it
-before `power-off` on the days you want it:
-
-```yaml
-cron:
-  - workflows:
-      - "combined-backup"
-      - "power-off"
-    schedule: "5 12 * * 1-6"
-  - workflows:
-      - "combined-backup"
-      - "pbs-verify"
-      - "power-off"
-    schedule: "5 12 * * 0"
-```
+is done: a snapshot whose check is cut off by a power-off still counts as unverified. It is
+the last step of the `weekly` run before the power-off.
 
 Setup on PBS:
 
@@ -200,17 +207,8 @@ workflow, but keeps running on PBS until it finishes or PBS is powered off. Metr
 ### Off-site sync
 
 The `offsite-sync` workflow runs a sync job that is configured on PBS and waits for
-it to finish. It does **not** power PBS on or off, so put it after a workflow that
-powers PBS on and before `power-off`:
-
-```yaml
-cron:
-  - workflows:
-      - "combined-backup"
-      - "offsite-sync"
-      - "power-off"
-    schedule: "5 12 * * *"
-```
+it to finish. It does **not** power PBS on or off, so PBS has to be on already when you
+start it by hand. The `daily` and `weekly` runs sync right after the backups.
 
 Setup on PBS:
 
@@ -233,7 +231,7 @@ The `offsite-maintenance` workflow prunes the off-site datastore and then
 garbage-collects it, for an off-site copy that is itself a PBS datastore (such as one
 backed by S3). It works like `pbs-maintenance`, with two differences: it uses
 `pbs.offsite_prune_job` and `pbs.offsite_datastore`, and like `offsite-sync` it does
-**not** power PBS on or off. Put it after `offsite-sync` and before `power-off`.
+**not** power PBS on or off. The `daily` and `weekly` runs do it right after the sync.
 
 Create the prune job disabled, and give the user and token in `pbs.token`
 `Datastore.Modify` on the off-site datastore. Both tasks use `pbs.task_timeout` and the
@@ -268,10 +266,10 @@ listener:
   # tls_key: /path/to/key.pem
 
 cron:
-  - workflows:
-      - combined-backup
-      - power-off
-    schedule: "5 4 * * *"  # Daily at 4:05am
+  - workflows: ["daily"]
+    schedule: "5 4 * * 0-3,5,6"
+  - workflows: ["weekly"]
+    schedule: "5 4 * * 4"
 
 state_dir: "./state"  # location to use for history
 log_level: "info"

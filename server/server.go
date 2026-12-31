@@ -69,6 +69,7 @@ import (
 	"github.com/nomis52/goback/workflows/offsite"
 	"github.com/nomis52/goback/workflows/poweroff"
 	"github.com/nomis52/goback/workflows/poweron"
+	"github.com/nomis52/goback/workflows/routine"
 )
 
 //go:embed static
@@ -81,15 +82,14 @@ const (
 	defaultListenAddr      = ":8080"
 )
 
-// defaultWorkflowFactories returns the standard workflow factories. Each backup
-// workflow powers PBS on itself (via a PowerOnPBS dependency), so a run only needs to
-// stack the backup with power-off (e.g. combined-backup → power-off) from the cron
-// config or the UI. The PBS maintenance workflow (prune, then GC) and the PBS verify
-// workflow slot in between the backup and power-off the same way. The off-site sync and
-// off-site maintenance also go before power-off, but do not power PBS on themselves.
-// Standalone power-on/power-off remain available for manual use.
+// defaultWorkflowFactories returns the standard workflow factories. daily and weekly are
+// complete runs, from power-on to power-off, and are what the cron config should schedule.
+// The others each do one part and are for running by hand: the backup and PBS maintenance
+// workflows power PBS on but not off, and the off-site ones do neither.
 func defaultWorkflowFactories() map[string]runner.WorkflowFactory {
 	return map[string]runner.WorkflowFactory{
+		"daily":               routine.NewDailyWorkflow,
+		"weekly":              routine.NewWeeklyWorkflow,
 		"power-on":            poweron.NewWorkflow,
 		"power-off":           poweroff.NewWorkflow,
 		"combined-backup":     backup.NewCombinedWorkflow,
