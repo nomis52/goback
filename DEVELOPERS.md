@@ -31,11 +31,11 @@ goback/
 │   └── static/         # Embedded web UI
 ├── systemd/            # Systemd service definition
 └── workflows/          # Application-specific workflows
-    ├── backup/         # Backup workflow and activities
+    ├── backup/         # Guest and directory backup activities
     ├── demo/           # Demo workflow
-    ├── maintenance/    # PBS prune + garbage-collection and verify workflows
+    ├── maintenance/    # PBS prune, garbage-collection and verify activities
     ├── poweroff/       # Power-off workflow
-    └── routine/        # The scheduled daily and weekly runs
+    └── runs/           # The daily and weekly runs, and the smaller workflows
 ```
 
 ### Package Descriptions
@@ -52,12 +52,12 @@ goback/
 | Package | Description |
 |---------|-------------|
 | `workflows/` | Contains `Params` struct for workflow construction and dependency injection. |
-| `workflows/backup/` | Backup workflow: PowerOnPBS → BackupDirs → BackupVMs activities. |
+| `workflows/backup/` | BackupVMs and BackupDirs activities. |
 | `workflows/demo/` | Demo workflow for development/testing purposes. |
-| `workflows/maintenance/` | PBS maintenance workflow: (PowerOnPBS → PrunePBS, running a disabled PBS prune job) then (PowerOnPBS → GarbageCollectPBS). Also the PBS verify workflow: PowerOnPBS → VerifyPBS, running a PBS verify job. |
-| `workflows/offsite/` | Off-site sync workflow (OffsiteBackup, running a PBS sync job) and off-site maintenance workflow (PruneOffsite then GarbageCollectOffsite, reusing `maintenance`). Neither powers PBS on or off. |
+| `workflows/maintenance/` | PrunePBS (runs a disabled PBS prune job), GarbageCollectPBS and VerifyPBS (runs a PBS verify job) activities. |
+| `workflows/offsite/` | OffsiteBackup (runs a PBS sync job), PruneOffsite and GarbageCollectOffsite (reusing `maintenance`) activities. |
 | `workflows/pbstask/` | Starts a PBS task and waits for it to finish, optionally showing progress from its log. Shared by `maintenance` and `offsite`. |
-| `workflows/routine/` | The scheduled `daily` and `weekly` runs: complete runs from power-on to power-off, composed from the activities of the other packages. |
+| `workflows/runs/` | Defines the workflows from the activities above: the scheduled `daily` and `weekly` runs, complete from power-on to power-off, and one for each part. The only place that adds PowerOnPBS, which all other PBS steps depend on. |
 | `workflows/poweroff/` | Power-off workflow: PowerOffPBS activity. |
 
 #### Client Packages
@@ -139,7 +139,7 @@ func WithTimeout(d time.Duration) Option { ... }
 1. Create struct in appropriate workflow package with dependencies and config tags
 2. Implement `Init()` for structural validation
 3. Implement `Execute(ctx)` for actual work
-4. Add to workflow in `NewWorkflow()` factory via `AddActivity()`
+4. Add it to the runs it belongs to in `workflows/runs/workflow.go`; if it needs PBS, give it a `_ *poweron.PowerOnPBS` field
 5. Use `activity.CaptureError()` helper for error status reporting
 
 ### Adding a New Client Package

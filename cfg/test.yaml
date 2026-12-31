@@ -1,7 +1,7 @@
 listener:
   addr: ":8080"
 cron:
-  # What each run does is defined in workflows/routine; this only says when. The weekly run
+  # What each run does is defined in workflows/runs; this only says when. The weekly run
   # includes everything the daily one does, so it replaces it on its day.
   - workflows: ["daily"]
     schedule: "5 4 * * 0-3,5,6"  # every day except Thursday

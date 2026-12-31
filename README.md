@@ -129,7 +129,7 @@ ones to schedule:
 | `daily` | power on, back up guests, back up directories, off-site sync, off-site prune, off-site garbage collection, power off |
 | `weekly` | power on, prune, garbage collection, all the backup and off-site steps of `daily`, verify, power off |
 
-The steps are defined in code (`workflows/routine`); the server config only says when each
+The steps are defined in code (`workflows/runs`); the server config only says when each
 run starts. The weekly run includes the daily one, so schedule one or the other on any
 given day:
 
@@ -141,12 +141,13 @@ cron:
     schedule: "5 12 * * 4"
 ```
 
-A failed step doesn't stop the ones after it, except that nothing but the power-off runs if
-PBS can't be powered on. A step whose settings are missing counts as failed, so both runs
+A failed step doesn't stop the ones after it, except that everything up to the power-off is
+skipped if PBS can't be powered on. A step whose settings are missing counts as failed, so both runs
 need the PBS jobs described below to be set up.
 
 The sections below describe the individual parts. Each is also a workflow of its own that
-can be started by hand from the UI.
+can be started by hand from the UI. Those power PBS on if it is off, and leave it on; run
+`power-off` when you are done.
 
 ### PBS maintenance (prune and garbage collection)
 
@@ -166,7 +167,7 @@ Setup on PBS:
    run the prune job and to start GC) and put it in `pbs.token` as
    `user@realm!tokenname:secret`. Set `pbs.prune_job` and `pbs.datastore`.
 
-The workflow powers PBS on first (a no-op when it is already on), then runs the
+The workflow runs the
 prune job and garbage collection in turn, waiting for each task to finish and
 updating its status line with the elapsed time. For GC it shows the progress from the
 PBS task log instead, e.g. `phase 1/2, marked 91% (133 of 146)`. GC still runs
@@ -194,7 +195,7 @@ Setup on PBS:
    checked again, are settings of the job.
 2. Give the user and token in `pbs.token` `Datastore.Verify` on the datastore.
 
-Like `pbs-maintenance`, the workflow powers PBS on first and does not power it off. The
+The
 status line shows the progress, e.g. `verified 92% (23 of 25 groups)`. PBS counts
 snapshots rather than bytes, so it can stay the same for a long time while a large
 snapshot is read.
@@ -207,8 +208,7 @@ workflow, but keeps running on PBS until it finishes or PBS is powered off. Metr
 ### Off-site sync
 
 The `offsite-sync` workflow runs a sync job that is configured on PBS and waits for
-it to finish. It does **not** power PBS on or off, so PBS has to be on already when you
-start it by hand. The `daily` and `weekly` runs sync right after the backups.
+it to finish. The `daily` and `weekly` runs sync right after the backups.
 
 Setup on PBS:
 
@@ -229,9 +229,8 @@ first, full sync outside goback. Metrics: `sync_last_success`,
 
 The `offsite-maintenance` workflow prunes the off-site datastore and then
 garbage-collects it, for an off-site copy that is itself a PBS datastore (such as one
-backed by S3). It works like `pbs-maintenance`, with two differences: it uses
-`pbs.offsite_prune_job` and `pbs.offsite_datastore`, and like `offsite-sync` it does
-**not** power PBS on or off. The `daily` and `weekly` runs do it right after the sync.
+backed by S3). It works like `pbs-maintenance`, but uses `pbs.offsite_prune_job` and
+`pbs.offsite_datastore`. The `daily` and `weekly` runs do it right after the sync.
 
 Create the prune job disabled, and give the user and token in `pbs.token`
 `Datastore.Modify` on the off-site datastore. Both tasks use `pbs.task_timeout` and the

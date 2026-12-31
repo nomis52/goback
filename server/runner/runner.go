@@ -484,6 +484,10 @@ func (r *Runner) executeRun(ctx context.Context, workflowNames []string) error {
 		wfs = append(wfs, wf)
 	}
 
+	if err := checkNoSharedActivities(workflowNames, wfs); err != nil {
+		return err
+	}
+
 	// Compose all workflows
 	composedWorkflow := workflow.Compose(wfs...)
 
@@ -499,5 +503,21 @@ func (r *Runner) executeRun(ctx context.Context, workflowNames []string) error {
 		return fmt.Errorf("workflow execution failed: %w", err)
 	}
 
+	return nil
+}
+
+// checkNoSharedActivities returns an error if two workflows contain the same activity, such as
+// powering PBS on. Results, status and logs are kept per activity, so the second would
+// overwrite the first. names and wfs correspond by index.
+func checkNoSharedActivities(names []string, wfs []workflow.Workflow) error {
+	owner := make(map[workflow.ActivityID]string)
+	for i, wf := range wfs {
+		for id := range wf.GetAllResults() {
+			if other, ok := owner[id]; ok {
+				return fmt.Errorf("workflows %q and %q can't be combined in one run: both contain %s", other, names[i], id.ShortString())
+			}
+			owner[id] = names[i]
+		}
+	}
 	return nil
 }

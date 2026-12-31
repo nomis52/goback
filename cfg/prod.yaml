@@ -3,7 +3,7 @@ listener:
   tls_cert: "/etc/letsencrypt/live/goback.d.ne4.org/fullchain.pem"
   tls_key: "/etc/letsencrypt/live/goback.d.ne4.org/privkey.pem"
 cron:
-  # What each run does is defined in workflows/routine; this only says when. The weekly run
+  # What each run does is defined in workflows/runs; this only says when. The weekly run
   # includes everything the daily one does, so it replaces it on its day.
   - workflows: ["daily"]
     schedule: "5 12 * * 0-3,5,6"  # every day except Thursday

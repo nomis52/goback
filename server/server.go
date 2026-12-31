@@ -63,13 +63,9 @@ import (
 	"github.com/nomis52/goback/server/handlers"
 	"github.com/nomis52/goback/server/runner"
 	"github.com/nomis52/goback/workflow"
-	"github.com/nomis52/goback/workflows/backup"
 	"github.com/nomis52/goback/workflows/demo"
-	"github.com/nomis52/goback/workflows/maintenance"
-	"github.com/nomis52/goback/workflows/offsite"
 	"github.com/nomis52/goback/workflows/poweroff"
-	"github.com/nomis52/goback/workflows/poweron"
-	"github.com/nomis52/goback/workflows/routine"
+	"github.com/nomis52/goback/workflows/runs"
 )
 
 //go:embed static
@@ -84,22 +80,20 @@ const (
 
 // defaultWorkflowFactories returns the standard workflow factories. daily and weekly are
 // complete runs, from power-on to power-off, and are what the cron config should schedule.
-// The others each do one part and are for running by hand: the backup and PBS maintenance
-// workflows power PBS on but not off, and the off-site ones do neither.
+// The others each do one part and are for running by hand; they power PBS on if needed, and
+// leave it on.
 func defaultWorkflowFactories() map[string]runner.WorkflowFactory {
 	return map[string]runner.WorkflowFactory{
-		"daily":               routine.NewDailyWorkflow,
-		"weekly":              routine.NewWeeklyWorkflow,
-		"power-on":            poweron.NewWorkflow,
+		"daily":               runs.NewDailyWorkflow,
+		"weekly":              runs.NewWeeklyWorkflow,
+		"power-on":            runs.NewPowerOnWorkflow,
 		"power-off":           poweroff.NewWorkflow,
-		"combined-backup":     backup.NewCombinedWorkflow,
-		"sequential-backup":   backup.NewSequentialWorkflow,
-		"compute-backup":      backup.NewComputeWorkflow,
-		"dir-backup":          backup.NewDirsWorkflow,
-		"pbs-maintenance":     maintenance.NewWorkflow,
-		"pbs-verify":          maintenance.NewVerifyWorkflow,
-		"offsite-sync":        offsite.NewWorkflow,
-		"offsite-maintenance": offsite.NewMaintenanceWorkflow,
+		"compute-backup":      runs.NewComputeWorkflow,
+		"dir-backup":          runs.NewDirsWorkflow,
+		"pbs-maintenance":     runs.NewMaintenanceWorkflow,
+		"pbs-verify":          runs.NewVerifyWorkflow,
+		"offsite-sync":        runs.NewOffsiteSyncWorkflow,
+		"offsite-maintenance": runs.NewOffsiteMaintenanceWorkflow,
 		"demo":                demo.NewWorkflow,
 	}
 }
